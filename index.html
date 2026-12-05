@@ -276,10 +276,15 @@ function setSheet(){sheet(`<h3>⚙️ 設定</h3><div class="acts"><button class
 function profSheet(av,name){const m=me();AV={sk:0,hs:0,hc:0,ey:0,mo:0,ac:0,bg:0,...(m&&m.av),...av};
 sheet(`<h3>👤 我的島民卡</h3><div id="avp" style="width:120px;margin:4px auto 8px">${avSvg(AV)}</div><label>名字<input id="mn" maxlength="10" placeholder="例：小島民" value="${esc(name!=null?name:(m?m.name:''))}"></label>
 ${Object.keys(APN).map(k=>`<small style="margin-top:8px">${APN[k]}</small><div class="chips" style="flex-wrap:wrap;padding:6px">${AP[k].map((v,i)=>v[0]==='#'?`<button class="chip ${AV[k]===i?'on':''}" style="background:${v};width:34px;height:34px;padding:0" data-act="avp" data-k="${k}" data-v="${i}"></button>`:`<button class="chip ${AV[k]===i?'on':''}" data-act="avp" data-k="${k}" data-v="${i}">${v}</button>`).join('')}</div>`).join('')}
-<div class="acts"><button class="btn alt" data-act="avr">🎲 隨機</button><button class="btn" data-act="avs">儲存</button></div>`)}
-function gsSheet(){const link=GU?location.href.split('#')[0]+'#join='+encodeURIComponent(GU):'';
-sheet(`<h3>☁️ 雲端同步</h3>${GU?`<small>✅ 已連線 Google 試算表。把下面的邀請連結傳給家人，他們打開後做好頭貼就能一起用。</small><textarea id="bt" data-act="sel" readonly style="min-height:90px">${esc(link)}</textarea><div class="acts"><button class="btn alt" data-act="bc">📋 複製邀請連結</button></div><b>島民名單</b>${S.members.map(m=>`<div class="row sm"><span class="mav" style="width:30px;height:30px">${avSvg(m.av)}</span>${esc(m.name)}${m.ow?' 👑':''}${m.id===ME?'（我）':''}</div>`).join('')||'<small>還沒有人</small>'}<div class="acts"><button class="btn red" data-act="gdc">中斷這支手機的連線</button></div>`
-:`<small>先照「需求與進度清單」第 5 項的步驟部署 Apps Script，再把網址貼在這裡。試算表是空的話，這支手機的資料會自動上傳；已有資料的話，會改成載入雲端的資料。</small><label>Apps Script 網址<input id="gu" placeholder="https://script.google.com/macros/s/…/exec"></label><button class="btn" style="width:100%" data-act="gsv">連線</button>`}<small id="bm"></small>`)}
+<div class="acts"><button class="btn alt" data-act="avr">🎲 隨機</button><button class="btn" data-act="avs">儲存</button></div>${clm()}`)}
+const clm=()=>{const O=(S.members||[]).filter(x=>x.id!==ME);if(!O.length)return '';const L=O.map(x=>`<button class="chip" data-act="claim" data-id="${x.id}"><span class="mav">${avSvg(x.av)}</span>${esc(x.name)}${x.ow?' 👑':''}</button>`).join('');return me()?`<details class="card blk"><summary>🔄 換成其他島民身分</summary><small>換了網址或手機時，用這個找回原本的自己。</small><div class="chips" style="flex-wrap:wrap">${L}</div></details>`:`<div class="card"><b>👋 以前用過嗎？</b><small>換了網址或手機，就會被當成新島民。點你原本的頭貼就能找回自己，不用重做。</small><div class="chips" style="flex-wrap:wrap">${L}</div></div>`};
+function gsSheet(){const web=/^https?:$/.test(location.protocol),link=GU&&web?location.href.split('#')[0]+'#join='+encodeURIComponent(GU):'';
+sheet(`<h3>☁️ 雲端同步</h3>${GU?`<small>✅ 已連線 Google 試算表。</small>
+${web?`<b>邀請家人</b><small>把這個連結傳給家人，點開後做好島民卡就加入了。</small><textarea id="bt" data-act="sel" readonly style="min-height:90px">${esc(link)}</textarea><div class="acts"><button class="btn alt" data-act="bc">📋 複製邀請連結</button></div>`
+:`<div class="card" style="background:var(--y);color:#3a2c00"><b>⚠️ 你現在是用手機或電腦裡的檔案開啟</b><small style="color:#3a2c00">這種情況下沒有可以分享的網址，家人打不開。建議把 HTML 放上 GitHub Pages，大家都從那個網址開。</small></div>`}
+<b>加入碼（手動加入用）</b><small>家人開啟小陽台島 → ⚙️ 設定 → ☁️ 雲端同步 → 貼上這串 →「🙋 我是家人」。</small><textarea id="bt2" readonly style="min-height:70px" onclick="this.select()">${esc(GU)}</textarea>
+<b>島民名單</b>${S.members.map(m=>`<div class="row sm"><span class="mav" style="width:30px;height:30px">${avSvg(m.av)}</span>${esc(m.name)}${m.ow?' 👑':''}${m.id===ME?'（我）':''}</div>`).join('')||'<small>還沒有人</small>'}<div class="acts"><button class="btn red" data-act="gdc">中斷這支手機的連線</button></div>`
+:`<small>管理者：貼上部署好的 Apps Script 網址。<br>家人：貼上管理者給你的「加入碼」。</small><label>網址 / 加入碼<input id="gu" placeholder="https://script.google.com/macros/s/…/exec"></label><div class="acts"><button class="btn" data-act="gsv" data-k="own">👑 我是管理者</button><button class="btn alt" data-act="gsv" data-k="fam">🙋 我是家人</button></div><small>管理者連線時：試算表是空的，會上傳這支手機的資料；已有資料，就改成載入雲端。家人加入一律載入雲端資料。</small>`}<small id="bm"></small>`)}
 const close=()=>{$('#sh').hidden=true;pend=null;render()};
 document.addEventListener('input',e=>{if(e.target.id==='pq'){pq=e.target.value;$('#pg').innerHTML=pgrid();hyd()}});
 document.addEventListener('change',e=>{const t=e.target;if(t.dataset.f!==undefined&&t.files[0])pick(t.files[0])});
@@ -290,6 +295,7 @@ switch(a){
 case'nv':tab=t.dataset.t;render();scrollTo(0,0);return;
 case'x':close();return;
 case'prof':profSheet();return;case'rph':rphSheet(id);return;
+case'claim':{const m=mem(id);if(!m)return;if(!conf('cl'+id))return;const old=ME;ME=id;lsS('isl-me',id);if(old&&old!==id&&mem(old)&&!S.logs.some(l=>l.by===old)&&!S.plants.some(p=>p.own===old))S.members=S.members.filter(x=>x.id!==old);NEWOW=0;toast('歡迎回來，'+m.name+' 🏝️');save();close();return}
 case'rps':{const l=S.logs.find(x=>x.id===id);if(!l)return;if(!pend)return toast('先選一張照片');t.textContent='⏳ 上傳中…';t.disabled=true;await putPh(l,pend.d);toast('照片補好了 📸');save();close();return}case'set':setSheet();return;
 case'avp':{AV[t.dataset.k]=+t.dataset.v;$('#avp').innerHTML=avSvg(AV);t.parentNode.querySelectorAll('.chip').forEach(c=>c.classList.toggle('on',c===t));return}
 case'avr':{const o={};for(const k in AP)o[k]=Math.floor(Math.random()*AP[k].length);profSheet(o,$('#mn').value);return}
@@ -298,7 +304,7 @@ case'cs':lsS('isl-cs',t.dataset.k);applyCs();render();setSheet();return;
 case'gs':gsSheet();return;
 case'gsv':{const u=$('#gu').value.trim();if(!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u)){$('#bm').textContent='⚠️ 網址格式不對，要是 https://script.google.com/macros/s/…/exec';return}
 $('#bm').textContent='⏳ 連線中…';t.disabled=true;let r;try{r=await (await fetch(u+'?a=all&_='+Date.now())).json();if(!r||!r.ok)throw 0}catch{t.disabled=false;$('#bm').textContent='⚠️ 連不上。請確認部署時「誰可以存取」選「所有人」，網址是 /exec 結尾。';return}
-GU=u;lsS('isl-gu',u);NEWOW=1;const empty=!(r.plants||[]).length;if(empty){syn={};await gflush();toast('已上傳這支手機的資料 ☁️')}else{applyServer(r);toast('已載入雲端資料 ☁️')}upPh();close();if(!me())profSheet();else{me().ow=1;save()}return}
+const fam=t.dataset.k==='fam';GU=u;lsS('isl-gu',u);NEWOW=fam?0:1;const empty=!(r.plants||[]).length;if(fam){applyServer(r);toast('已加入小陽台島 🏝️')}else if(empty){syn={};await gflush();toast('已上傳這支手機的資料 ☁️')}else{applyServer(r);toast('已載入雲端資料 ☁️')}if(!fam)upPh();close();if(!me())profSheet();else if(!fam){me().ow=1;save()}else render();return}
 case'gdc':if(!conf('gdc'))return;GU=null;lsS('isl-gu',null);lsS('isl-syn',null);syn={};OWN=true;close();toast('已中斷，資料留在這支手機');return;
 case'gm':gm=t.dataset.k;break;case'sa':showAll=!showAll;break;case'fc':fc=t.dataset.k;break;case'gf':gf=t.dataset.k;break;case'srt':srt=t.dataset.k;break;case'lf':lf=t.dataset.k;break;
 case'vp':{const l=S.logs.find(x=>x.id===id),p=l&&pl(l.p);if(!p)return;sheet(`<h3>📸 ${esc(nm(p))}</h3><div class="pol" style="max-width:300px;margin:12px auto 14px"><img data-ph="${l.id}"><b>${esc(nm(p))}</b><small>${ft(l.t)}${l.note?' · '+esc(l.note):''}</small></div><div class="acts"><button class="btn alt" data-act="pe" data-id="${p.id}">看這株的資料</button></div>`);hyd();return}
