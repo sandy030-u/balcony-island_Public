@@ -37,6 +37,17 @@
   照片上傳到雲端硬碟，log.ph = 'g:'+檔案id。成員 S.members = [{id,name,av,ow}]，ME 存在 localStorage。
   plant.own = 主人的成員 id（空字串 = 大家的）。色系存在 localStorage 'isl-cs'。
 已知限制：同一株植物兩人同時編輯，後存的覆蓋先存的（澆水等紀錄是一筆一列，不會互蓋）。
+
+專屬帳號（Firebase）— 在 <script> 最上面的 FB_CONFIG 填入 Firebase 專案設定就會啟用（設定步驟見 FIREBASE設定.md）
+  啟用後一律要用帳號密碼登入，資料全部存在 Firestore，換手機登入同一個帳號資料就回來。
+  帳號沒有 @ 的話，會自動變成「帳號@balcony-island.local」當作 Firebase 的 Email（不會真的寄信）。
+  Firestore 結構：users/{uid} {island}、islands/{島id} {owner,members[],names{uid:帳號},season}
+    islands/{島id}/plants|inv|logs|members/{物件id} {j:物件JSON, u:伺服器時間, del:1=已刪除}
+    islands/{島id}/photos/{照片id} {d:dataURL}   log.ph = 'f:'+照片id
+  同步：沿用 gdiff()/gflush()（fbPost 寫入），讀取用 onSnapshot 只抓 u 比上次新的文件（fbRecv），
+        本機有還沒上傳的修改時以本機為準。快取存在 localStorage 'isl-fb-{uid}'。
+  管理者（建立島的人）可以在「⚙️ 設定 → 🔑 帳號」幫家人開帳號、移除家人、從 Google 試算表搬資料。
+  權限規則在 firestore.rules（只有島上成員能讀寫，只有管理者能改成員名單）。
 ================================================================
 -->
 <html lang="zh-Hant">
@@ -98,6 +109,7 @@ textarea{min-height:70px}.two{display:grid;grid-template-columns:1fr 1fr;gap:10p
 #pq{margin:4px 0 0}.tag{display:inline-block;margin-top:4px;background:var(--g2);color:var(--ink);border-radius:99px;padding:2px 10px;font-size:12px;font-weight:700}
 .mav{display:inline-block;width:18px;height:18px;vertical-align:-4px;margin-right:2px}.mav svg{width:100%;height:100%;display:block}.chip.on[style]{outline:3px solid var(--ink);outline-offset:2px}#avp svg{width:100%;display:block}
 #ts{position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:99px;font-weight:900;z-index:99}#ts[hidden]{display:none}
+body.lo .nav{display:none}
 </style>
 </head>
 <body>
@@ -112,7 +124,9 @@ textarea{min-height:70px}.two{display:grid;grid-template-columns:1fr 1fr;gap:10p
 <div class="sh" id="sh" hidden><div class="bd" data-act="x"></div><div class="pn"><button class="x" data-act="x">✕</button><div id="sc"></div></div></div>
 <div id="ts" hidden></div>
 <script>
-const $=s=>document.querySelector(s),D=864e5,KEY='isl1';
+// ★ 專屬帳號：貼上 Firebase 專案設定（Firebase 主控台 → 專案設定 → 你的應用程式 → SDK 設定），留 null = 不用帳號
+const FB_CONFIG=null; // 例：{apiKey:'AIza…',authDomain:'xxx.firebaseapp.com',projectId:'xxx',appId:'1:…'}
+const $=s=>document.querySelector(s),D=864e5;let KEY='isl1',SYK='isl-syn';
 const CAT={仙人掌:'🌵',多肉塊根:'🪴',香草:'🌿',觀葉:'🍃',草花:'🌻',木本:'🌳',蕨類:'☘️',待確認:'❓'};
 const PH=['','🔴','🟠','🟢','🔵','🟣'],PHN={'🔴':'酸性','🟠':'微酸','🟢':'中性','🔵':'微鹼','🟣':'鹼性'},LV=[['足夠','😊'],['快沒了','😟'],['缺貨','🛒']],IC=['土壤','肥料','裝飾','基底','工具'];
 const SUN=[['☀️','全日照'],['☀️⛅','半日照'],['⛅','明亮散光'],['⛅☁️','耐陰']];
@@ -128,13 +142,13 @@ DEAD.split(';').forEach(g=>{const[c,n]=g.split(':');n.split(',').forEach(x=>pl.p
 return{plants:pl,logs:[],inv:INV.split(',').map(s=>{const a=s.split('|');return{id:uid(),c:a[0],n:a[1],ph:a[2],lv:+a[3]}})}}
 const SC={米邦塔仙人掌:'仙人掌',鸞鳳玉:'仙人掌',兜:'仙人掌',杜威丸:'仙人掌',肋骨牡丹:'仙人掌',藍寶貝尤加利:'木本',藍柏:'木本'},MI={土:'土壤',肥:'肥料',裝:'裝飾',基:'基底',工:'工具'};
 P.forEach(r=>SC[r[0]]=r[1]);
-function migrate(){S.plants.forEach(p=>{if(!CAT[p.cat])p.cat=SC[p.name]||'待確認';p.ivS=+p.ivS||+p.iv||3;p.ivW=+p.ivW||Math.round(p.ivS*1.6);p.tm=p.tm===2?2:1;p.rain=p.rain?1:0;delete p.iv;p.note=p.note||'';if(p.soil==='🟡')p.soil='🟠';if(p.soil==='⚪')p.soil=''});S.inv.forEach(i=>{if(!IC.includes(i.c))i.c=MI[(i.c||'')[0]]||'土壤';if(i.ph==='🟡')i.ph='🟠';if(i.ph==='⚪')i.ph=''});S.season=S.season||'s';S.members=S.members||[];S.plants.forEach(p=>{if(p.own&&!mem(p.own))p.own=''})}
+function migrate(){S.plants.forEach(p=>{if(!CAT[p.cat])p.cat=SC[p.name]||'待確認';p.ivS=+p.ivS||+p.iv||3;p.ivW=+p.ivW||Math.round(p.ivS*1.6);p.tm=p.tm===2?2:1;p.rain=p.rain?1:0;delete p.iv;p.note=p.note||'';if(p.soil==='🟡')p.soil='🟠';if(p.soil==='⚪')p.soil=''});S.inv.forEach(i=>{if(!IC.includes(i.c))i.c=MI[(i.c||'')[0]]||'土壤';if(i.ph==='🟡')i.ph='🟠';if(i.ph==='⚪')i.ph=''});S.season=S.season||'s';S.members=S.members||[];S.plants.forEach(p=>{if(p.own&&!mem(p.own))p.own=''});const ow=S.members.find(m=>m.ow);if(ow)S.logs.forEach(l=>{if(l.ow&&!mem(l.by))l.by=ow.id})}
 let lf='全部',ME=null,US=null,NM={},OWN=false,aiOn=0,DB=null,AS=null,DL=null,syn={},busy=0,dirty=0,gf='全部',tm;
 let GU=null,pulling=0,NEWOW=0,AV=null;
 const lgS=k=>{try{return localStorage.getItem(k)}catch{return null}},lsS=(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch{}};
-const lsave=()=>{try{localStorage.setItem(KEY,JSON.stringify(S));if(GU)localStorage.setItem('isl-syn',JSON.stringify(syn))}catch{toast('手機儲存空間不足')}};
+const lsave=()=>{try{localStorage.setItem(KEY,JSON.stringify(S));if(GU)localStorage.setItem(SYK,JSON.stringify(syn));if(FBM)localStorage.setItem(KEY+'-t',LSY)}catch{toast('手機儲存空間不足')}};
 const gget=async()=>(await fetch(GU+'?a=all&_='+Date.now())).json();
-const gpost=async o=>(await fetch(GU,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(o)})).json();
+const gpost=async o=>FBM?fbPost(o):(await fetch(GU,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(o)})).json();
 const TB=['plants','inv','logs','members'];
 function gdiff(){const put={},del={},pj={};let n=0;TB.forEach(t=>{const cur={};(S[t]||[]).forEach(o=>{const j=JSON.stringify(o);cur[o.id]=1;if(syn[t+':'+o.id]!==j){(put[t]=put[t]||[]).push(JSON.parse(j));pj[t+':'+o.id]=j;n++}});Object.keys(syn).forEach(k=>{const i=k.indexOf(':');if(i>0&&k.slice(0,i)===t&&!cur[k.slice(i+1)]){(del[t]=del[t]||[]).push(k.slice(i+1));n++}})});const m=JSON.stringify({season:S.season}),mc=syn.meta!==m;return{put,del,pj,meta:mc?{season:S.season}:null,m,n:n+(mc?1:0)}}
 async function gflush(){lsave();if(busy){dirty=1;return}busy=1;try{const d=gdiff();if(d.n){const r=await gpost({a:'sync',put:d.put,del:d.del,meta:d.meta});if(!r||!r.ok)throw r;Object.assign(syn,d.pj);for(const t in d.del)d.del[t].forEach(id=>delete syn[t+':'+id]);syn.meta=d.m;lsave()}}catch(e){toast('雲端同步失敗，稍後會再試')}busy=0;if(dirty){dirty=0;return gflush()}}
@@ -164,15 +178,86 @@ const lget=()=>{try{return JSON.parse(localStorage.getItem(KEY))}catch{}};
 const mk=t=>{const d=new Date(t);return d.getFullYear()+'-'+pd(d.getMonth()+1)};
 const d2b=u=>{const[h,b]=u.split(','),a=atob(b),n=new Uint8Array(a.length);for(let i=0;i<a.length;i++)n[i]=a.charCodeAt(i);return new Blob([n],{type:h.match(/:(.*?);/)[1]})};
 const wl=p=>{const b=[...new Set(S.logs.filter(x=>x.y==='w'&&x.p===p.id&&day(x.t)===day(Date.now())&&x.by).map(x=>x.by))];return b.length&&(b.length>1||b[0]!==ME)?' · 💧 '+b.map(i=>(mav(i)||'👤')+esc(mnm(i))).join('、'):''};
+const byl=id=>id?`${mav(id)||'👤 '}${esc(mnm(id))}`:'';
+const pby=p=>(p.cb?`<small>🌱 ${byl(p.cb)} 新增 · ${fd(p.ct)}</small>`:'')+(p.ub&&(p.ub!==p.cb||p.ut!==p.ct)?`<small>✏️ ${byl(p.ub)} 修改 · ${fd(p.ut)}</small>`:'');
 const who=l=>l.by?(l.by===ME?'我':(mem(l.by)?mem(l.by).name:(l.ow?'管理者':(NM[l.by]||'家人')))):'';
 async function loadNames(){if(!US)return;const ids=[...new Set(S.logs.map(l=>l.by).filter(x=>x&&x!==ME))];if(!ids.length)return;try{const r=await US.profiles(ids);for(const k in r)NM[k]=r[k].name||''}catch{}}
 function docs(){const o={'app/plants':{list:S.plants,season:S.season},'app/inv':{list:S.inv}};S.logs.forEach(l=>{const k='logs/'+mk(l.t);(o[k]=o[k]||{l:[]}).l.push(l)});return o}
 async function flush(){if(GU)return gflush();if(!DB){try{localStorage.setItem(KEY,JSON.stringify(S))}catch{toast('儲存空間不足')}return}
 if(busy){dirty=1;return}busy=1;try{const o=docs();for(const k in o){const j=JSON.stringify(o[k]);if(syn[k]!==j){await DB.doc(k).set(JSON.parse(j));syn[k]=j}}}catch(e){toast('雲端儲存失敗：'+(e.code||e.message||''))}busy=0;if(dirty){dirty=0;flush()}}
 function save(){clearTimeout(tm);tm=setTimeout(flush,400)}
-async function upPh(){if(GU){let c=0;for(const l of S.logs)if(l.ph===true)try{const v=await pdb('get',l.id);if(v){const r=await gpost({a:'photo',data:v.split(',')[1],name:l.id+'.jpg'});if(r&&r.ok){l.ph='g:'+r.id;c++}}}catch{}if(c)save();return}if(!AS)return;for(const l of S.logs)if(l.ph===true)try{const v=await pdb('get',l.id);if(v)l.ph=(await AS.upload(d2b(v))).id}catch{}}
+async function upPh(){if(GU){let c=0;for(const l of S.logs)if(l.ph===true)try{const v=await pdb('get',l.id);if(v){const r=await gpost({a:'photo',data:v.split(',')[1],name:l.id+'.jpg'});if(r&&r.ok){l.ph=(r.pre||'g:')+r.id;c++}}}catch{}if(c)save();return}if(!AS)return;for(const l of S.logs)if(l.ph===true)try{const v=await pdb('get',l.id);if(v)l.ph=(await AS.upload(d2b(v))).id}catch{}}
+// ---- 專屬帳號（Firebase）：FB_CONFIG 有填才會用到
+const FBV='10.14.1',FDOM='@balcony-island.local';
+let FBM=0,FB=null,FU=null,ISL=null,IR=null,IV=null,ISO=false,LSY=0,FUNS=[],FRDY=0,fbT,LMSG='';
+const fem=u=>{u=u.trim();return u.includes('@')?u:u.toLowerCase()+FDOM},fnm=e=>(e||'').endsWith(FDOM)?e.slice(0,-FDOM.length):(e||'');
+const xd=(...p)=>FB.F.doc(IR,...p);
+const ferr=e=>({'auth/invalid-credential':'帳號或密碼錯誤','auth/wrong-password':'帳號或密碼錯誤','auth/user-not-found':'帳號或密碼錯誤','auth/invalid-email':'帳號格式不對','auth/email-already-in-use':'這個帳號已經有人用了','auth/weak-password':'密碼至少要 6 個字','auth/too-many-requests':'試太多次了，請稍等一下再試','auth/network-request-failed':'網路連不上','auth/requires-recent-login':'請重新登入後再試','permission-denied':'沒有權限'}[e&&e.code]||('發生錯誤'+(e&&e.code?'（'+e.code+'）':'')));
+async function fbLoad(){if(FB)return FB;const b='https://www.gstatic.com/firebasejs/'+FBV+'/',[A,Au,F]=await Promise.all(['app','auth','firestore'].map(n=>import(b+'firebase-'+n+'.js')));const app=A.initializeApp(FB_CONFIG);return FB={A,Au,F,app,auth:Au.getAuth(app),db:F.getFirestore(app)}}
+async function fbBoot(){FBM=1;GU='fb';$('#app').innerHTML='<div class="card">🌱 載入中…</div>';try{await fbLoad()}catch(e){$('#app').innerHTML='<div class="card">⚠️ 連不上 Firebase，請確認網路後重新整理。</div>';return}
+FB.Au.onAuthStateChanged(FB.auth,u=>{if(u){if(!FU)fbStart(u)}else{fbStop();loginView(LMSG);LMSG=''}})}
+function fbStop(){FUNS.forEach(f=>{try{f()}catch{}});FUNS=[];FU=null;FRDY=0;IV=null;ISO=false}
+function loginView(m){document.body.classList.add('lo');$('#sh').hidden=true;$('#sc').innerHTML='';
+$('#app').innerHTML=`<div class="card" style="margin-top:36px;text-align:center"><div style="font-size:56px">🏝️</div><h2>小陽台島</h2><small>用你的專屬帳號登入，資料都存在雲端，換手機也不會不見。</small></div>
+<div class="card"><label>帳號<input id="la" autocomplete="username" autocapitalize="off" spellcheck="false"></label><label>密碼<input id="lp" type="password" autocomplete="current-password"></label><button class="btn" style="width:100%;margin-top:6px" data-act="lin">登入</button><small id="lm" style="margin-top:8px">${esc(m||'')}</small><small>忘記密碼？請找島的管理者幫你重開帳號。</small></div>
+<details class="card blk"><summary>🌱 第一次使用？建立新的島</summary><div><small>建立的人就是這座島的管理者，之後可以幫家人開帳號。這支手機（或原本 Google 試算表）的資料會一起搬上雲端。</small><label>帳號（英文、數字 3–20 字，或 Email）<input id="ra" autocomplete="username" autocapitalize="off" spellcheck="false"></label><label>密碼（至少 6 個字）<input id="rp" type="password" autocomplete="new-password"></label><label>再輸入一次密碼<input id="rp2" type="password" autocomplete="new-password"></label><button class="btn alt" style="width:100%;margin-top:6px" data-act="reg">建立新的島</button><small id="rm"></small></div></details>`}
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.target.id==='lp'||e.target.id==='la')){const b=document.querySelector('[data-act=lin]');if(b)b.click()}});
+function fbFail(e){if(!FU)return;if(e&&e.code==='permission-denied'){LMSG='這個帳號目前沒有島的權限（可能被管理者移除了）';const k=KEY;fbStop();lsS(k,null);lsS(k+'-syn',null);lsS(k+'-t',null);lsS(k+'-i',null);FB.Au.signOut(FB.auth)}else toast('雲端連線出問題：'+ferr(e))}
+const remap=(a,b)=>{if(!a||a===b)return;if(S.members.some(m=>m.id===a))S.members=S.members.filter(m=>m.id!==b);S.members.forEach(m=>{if(m.id===a)m.id=b});S.logs.forEach(l=>{if(l.by===a)l.by=b});S.plants.forEach(p=>{if(p.own===a)p.own=b})};
+const sheetData=r=>({plants:r.plants||[],inv:r.inv||[],logs:r.logs||[],members:r.members||[],season:(r.meta||{}).season||'s'});
+// 舊資料的「我」：舊網址記得的 id，找不到就用管理者那張島民卡
+const oldMe=()=>{const o=lgS('isl-me');return o&&S.members.some(m=>m.id===o)?o:((S.members.find(m=>m.ow)||{}).id||'')};
+async function fbCreate(u){const F=FB.F;let d=null;const gu=lgS('isl-gu');
+if(gu&&/^https:\/\//.test(gu))try{const r=await (await fetch(gu+'?a=all&_='+Date.now())).json();if(r&&r.ok&&(r.plants||[]).length)d=sheetData(r)}catch{}
+if(!d)try{d=JSON.parse(lgS('isl1'))}catch{}if(!d||!d.plants)d=seed();
+S=d;S.members=S.members||[];migrate();remap(oldMe(),u.uid);if(me())me().ow=1;
+await F.setDoc(F.doc(FB.db,'islands',u.uid),{owner:u.uid,members:[u.uid],names:{[u.uid]:fnm(u.email)},season:S.season||'s',created:F.serverTimestamp()});
+await F.setDoc(F.doc(FB.db,'users',u.uid),{island:u.uid});syn={};LSY=0;return u.uid}
+async function fbStart(u){FU=u;ME=u.uid;KEY='isl-fb-'+u.uid;SYK=KEY+'-syn';document.body.classList.remove('lo');$('#app').innerHTML='<div class="card">☁️ 從雲端載入中…</div>';
+const F=FB.F;S=lget();try{syn=JSON.parse(lgS(SYK))||{}}catch{syn={}}LSY=+lgS(KEY+'-t')||0;if(!S||!S.plants){S=null;syn={};LSY=0}
+let isl=lgS(KEY+'-i');if(!isl||!S)try{const s=await F.getDoc(F.doc(FB.db,'users',u.uid));isl=s.exists()?s.data().island:null;if(!isl)isl=await fbCreate(u)}catch(e){if(!isl){$('#app').innerHTML='<div class="card">⚠️ '+esc(ferr(e))+'，請確認網路後重新整理。</div>';return fbFail(e)}}
+if(FU!==u)return;ISL=isl;lsS(KEY+'-i',isl);IR=F.doc(FB.db,'islands',isl);
+if(!S)S={plants:[],inv:[],logs:[],members:[],season:'s'};S.members=S.members||[];FRDY=0;
+let left=1+TB.length;const done=()=>{if(--left===0)fbReady()},since=F.Timestamp.fromMillis(Math.max(0,LSY-6e4));
+let f0=0;FUNS.push(F.onSnapshot(IR,s=>{fbIsl(s);if(!f0){f0=1;done()}},fbFail));
+TB.forEach(t=>{let f=0;FUNS.push(F.onSnapshot(F.query(F.collection(IR,t),F.where('u','>',since)),s=>{fbRecv(t,s);if(!f){f=1;done()}},fbFail))})}
+function fbReady(){FRDY=1;migrate();if(ISO&&me()&&!me().ow)me().ow=1;lsave();render();if(!me())profSheet();upPh();save()}
+function fbDirty(){clearTimeout(fbT);fbT=setTimeout(()=>{if(!FRDY)return;lsave();if($('#sh').hidden)render()},250)}
+function fbIsl(s){const v=s.data();if(!v)return;IV=v;ISO=v.owner===ME;const sm=JSON.stringify({season:v.season||'s'}),lm=JSON.stringify({season:S.season});if(syn.meta===undefined||syn.meta===lm){if(lm!==sm)S.season=v.season||'s';syn.meta=sm}fbDirty()}
+// 收到雲端變動：本機這筆沒有待上傳的修改才套用（有的話以本機為準，等一下會蓋回去）
+function fbRecv(t,snap){let ch=0;snap.docChanges().forEach(c=>{if(c.type==='removed')return;const d=c.doc,v=d.data(),k=t+':'+d.id;
+if(!d.metadata.hasPendingWrites&&v.u&&v.u.toMillis){const m=v.u.toMillis();if(m>LSY)LSY=m}
+const L=S[t]||(S[t]=[]),i=L.findIndex(o=>o.id===d.id),cur=i<0?undefined:JSON.stringify(L[i]);if(cur!==syn[k])return;
+if(v.del){if(i>=0){L.splice(i,1);ch=1}delete syn[k]}else if(typeof v.j==='string'&&v.j!==cur){let o;try{o=JSON.parse(v.j)}catch{return}if(i<0)L.push(o);else L[i]=o;syn[k]=v.j;ch=1}});
+if(ch)fbDirty()}
+async function fbPost(o){const F=FB.F;
+if(o.a==='sync'){const ts=F.serverTimestamp(),ops=[];for(const t in o.put||{})o.put[t].forEach(x=>ops.push([xd(t,x.id),{j:JSON.stringify(x),u:ts}]));for(const t in o.del||{})o.del[t].forEach(id=>ops.push([xd(t,id),{del:1,u:ts}]));
+for(let i=0;i<ops.length;i+=400){const b=F.writeBatch(FB.db);ops.slice(i,i+400).forEach(([r,v])=>b.set(r,v));await b.commit()}if(o.meta)await F.updateDoc(IR,o.meta);return{ok:1}}
+if(o.a==='photo'){const id=uid()+uid(),d='data:image/jpeg;base64,'+o.data;await F.setDoc(xd('photos',id),{d,by:ME});pdb('put','f:'+id,d);return{ok:1,id,pre:'f:'}}
+if(o.a==='delphoto'){await F.deleteDoc(xd('photos',o.id));pdb('del','f:'+o.id);return{ok:1}}return{ok:0}}
+async function fbPh(i,id){let v=await pdb('get','f:'+id);if(!v&&FBM&&IR)try{const s=await FB.F.getDoc(xd('photos',id));v=s.exists()&&s.data().d;if(v)pdb('put','f:'+id,v)}catch{}if(v)i.src=v;else miss(i)}
+async function fbNewUser(a,p){const{A,Au}=FB,sa=A.initializeApp(FB_CONFIG,'add'+Date.now());try{const au=Au.initializeAuth(sa,{persistence:Au.inMemoryPersistence});const c=await Au.createUserWithEmailAndPassword(au,fem(a),p);await Au.signOut(au);return c.user.uid}finally{A.deleteApp(sa).catch(()=>{})}}
+function acctSheet(){if(!FU)return;const v=IV||{},nmap=v.names||{},ids=v.members||[],old=S.members.filter(m=>!ids.includes(m.id));
+sheet(`<h3>🔑 帳號</h3><small>目前登入：<b>${esc(fnm(FU.email))}</b>${ISO?' · 👑 管理者':''}</small>
+<details class="card blk"><summary>🔒 修改密碼</summary><div><label>目前密碼<input id="op" type="password" autocomplete="current-password"></label><label>新密碼（至少 6 個字）<input id="np" type="password" autocomplete="new-password"></label><button class="btn" style="width:100%;margin-top:6px" data-act="fpw">修改密碼</button></div></details>
+<div class="card"><b>島民帳號</b>${ids.map(i=>`<div class="row sm">${mav(i)||'👤'}<span class="gr">${esc((mem(i)||{}).name||'（還沒做島民卡）')}${i===v.owner?' 👑':''}${i===ME?'（我）':''}<small>帳號：${esc(nmap[i]||'?')}</small></span>${ISO&&i!==v.owner?`<button class="btn s red" data-act="fdel" data-id="${i}">移除</button>`:''}</div>`).join('')}</div>
+${ISO?`<details class="card blk"><summary>➕ 新增家人帳號</summary><div><small>幫家人開一組專屬帳號密碼，家人用它登入就能一起照顧。家人忘記密碼時，也是在這裡重開一個帳號，再選「接續舊島民卡」。</small><label>帳號（英文、數字 3–20 字）<input id="fa" autocomplete="off" autocapitalize="off" spellcheck="false"></label><label>密碼（至少 6 個字）<input id="fp" autocomplete="off" autocapitalize="off" spellcheck="false"></label>${old.length?`<label>接續舊島民卡（選填，澆水紀錄和「我的植物」會一起接過去）<select id="fo">${opt([['','（新島民）'],...old.map(m=>[m.id,m.name])],'')}</select></label>`:''}<button class="btn" style="width:100%;margin-top:6px" data-act="fadd">建立帳號</button></div></details>
+<details class="card blk"><summary>📦 從 Google 試算表搬資料</summary><div><small>貼上原本的 Apps Script 網址，把試算表的資料搬到這座島。<b>會覆蓋</b>目前雲端上的資料。照片還是留在 Google 雲端硬碟，照常顯示。</small><label>Apps Script 網址<input id="gu" value="${esc(lgS('isl-gu')||'')}" placeholder="https://script.google.com/macros/s/…/exec"></label><button class="btn red" style="width:100%;margin-top:6px" data-act="fmig">搬過來</button></div></details>`:''}
+<small id="bm"></small><div class="acts"><button class="btn red" data-act="fout">登出</button></div>`)}
+async function fbAct(a,t,id){const F=FB&&FB.F,Au=FB&&FB.Au,bm=m=>{const x=document.body.classList.contains('lo')?$('#lm'):$('#bm');if(x)x.textContent=m};
+try{switch(a){
+case'lin':{const u=$('#la').value.trim(),p=$('#lp').value;if(!u||!p)return bm('請輸入帳號和密碼');t.disabled=true;bm('⏳ 登入中…');await Au.signInWithEmailAndPassword(FB.auth,fem(u),p);return}
+case'reg':{const u=$('#ra').value.trim(),p=$('#rp').value,m=x=>$('#rm').textContent=x;if(!u.includes('@')&&!/^[a-zA-Z0-9_.-]{3,20}$/.test(u))return m('⚠️ 帳號請用 3–20 個英文、數字');if(p.length<6)return m('⚠️ 密碼至少 6 個字');if(p!==$('#rp2').value)return m('⚠️ 兩次密碼不一樣');t.disabled=true;m('⏳ 建立中…');try{await Au.createUserWithEmailAndPassword(FB.auth,fem(u),p)}catch(e){t.disabled=false;m('⚠️ '+ferr(e))}return}
+case'fpw':{const o=$('#op').value,n=$('#np').value;if(n.length<6)return bm('⚠️ 新密碼至少 6 個字');t.disabled=true;const cu=FB.auth.currentUser;await Au.reauthenticateWithCredential(cu,Au.EmailAuthProvider.credential(cu.email,o));await Au.updatePassword(cu,n);toast('密碼已更新 🔒');close();return}
+case'fadd':{if(!ISO)return;const u=$('#fa').value.trim().toLowerCase(),p=$('#fp').value,o=$('#fo')?$('#fo').value:'';if(!/^[a-z0-9_.-]{3,20}$/.test(u))return bm('⚠️ 帳號請用 3–20 個英文、數字');if(p.length<6)return bm('⚠️ 密碼至少 6 個字');t.disabled=true;bm('⏳ 建立中…');
+const nu=await fbNewUser(u,p);await F.setDoc(F.doc(FB.db,'users',nu),{island:ISL});await F.updateDoc(IR,{members:F.arrayUnion(nu),['names.'+nu]:u});IV={...IV,members:[...(IV.members||[]),nu],names:{...(IV.names||{}),[nu]:u}};if(o){remap(o,nu);await gflush()}toast('已建立帳號 '+u+' 🎉');acctSheet();return}
+case'fdel':{if(!ISO||!conf('fdel'+id))return;await F.updateDoc(IR,{members:F.arrayRemove(id)});IV={...IV,members:(IV.members||[]).filter(x=>x!==id)};toast('已移除，對方不能再進這座島');acctSheet();return}
+case'fmig':{if(!ISO)return;const g=$('#gu').value.trim();if(!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(g))return bm('⚠️ 網址格式不對，要是 https://script.google.com/macros/s/…/exec');if(!conf('fmig')){t.textContent='⚠️ 再按一次確認覆蓋';return}t.disabled=true;bm('⏳ 讀取試算表…');
+const r=await (await fetch(g+'?a=all&_='+Date.now())).json();if(!r||!r.ok)throw{code:'讀不到試算表'};const d=sheetData(r),mm=S.members.filter(m=>m.id===ME);S=d;const om=oldMe();if(om&&om!==ME)remap(om,ME);else if(!me()&&mm.length)S.members.push(mm[0]);if(me())me().ow=1;migrate();lsS('isl-gu',g);save();toast('已搬過來：'+S.plants.filter(p=>!p.dead).length+' 株植物 ☁️');close();return}
+case'fout':{if(!conf('fout')){t.textContent='再按一次登出';return}const k=KEY;await gflush();fbStop();lsS(k,null);lsS(k+'-syn',null);lsS(k+'-t',null);lsS(k+'-i',null);S={plants:[],inv:[],logs:[],members:[]};syn={};$('#sh').hidden=true;await Au.signOut(FB.auth);return}
+}}catch(e){if(t)t.disabled=false;bm('⚠️ '+ferr(e))}}
 async function boot(){try{if(localStorage.getItem('isl-th')==='d')document.documentElement.dataset.theme='dark'}catch{}
-applyCs();const jn=location.hash.match(/^#join=(.+)$/);if(jn){lsS('isl-gu',decodeURIComponent(jn[1]));lsS(KEY,null);lsS('isl-syn',null);history.replaceState(null,'',location.pathname+location.search)}
+applyCs();if(FB_CONFIG)return fbBoot();const jn=location.hash.match(/^#join=(.+)$/);if(jn){lsS('isl-gu',decodeURIComponent(jn[1]));lsS(KEY,null);lsS('isl-syn',null);history.replaceState(null,'',location.pathname+location.search)}
 GU=lgS('isl-gu');ME=lgS('isl-me');if(!ME){ME=uid();lsS('isl-me',ME)}
 if(GU){S=lget()||{plants:[],inv:[],logs:[],members:[]};try{syn=JSON.parse(lgS('isl-syn'))||{}}catch{syn={}}migrate();render();if(!S.plants.length)$('#app').insertAdjacentHTML('afterbegin','<div class="card">☁️ 從雲端載入中…</div>');
 try{await gflush();const r=await gget();if(!r||!r.ok)throw r;if(!gdiff().n)applyServer(r)}catch(e){toast('連不上雲端，先顯示手機裡的資料')}
@@ -187,8 +272,8 @@ const idb=new Promise(r=>{try{const q=indexedDB.open('isl',1);q.onupgradeneeded=
 const pdb=async(m,k,v)=>{const d=await idb;if(!d)return;return new Promise(r=>{try{const o=d.transaction('p',m==='get'?'readonly':'readwrite').objectStore('p'),q=m==='get'?o.get(k):m==='put'?o.put(v,k):o.delete(k);q.onsuccess=()=>r(q.result);q.onerror=()=>r()}catch{r()}})};
 const MISS='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 400"><rect width="300" height="400" fill="#eef3ea"/><text x="150" y="185" font-size="64" text-anchor="middle">📷</text><text x="150" y="250" font-size="26" text-anchor="middle" fill="#6b7d66">照片沒有帶過來</text><text x="150" y="288" font-size="26" text-anchor="middle" fill="#2e8a67">點我補上</text></svg>');
 const miss=i=>{i.onerror=null;i.src=MISS;if(!i.classList.contains('th')){i.dataset.act='rph';i.dataset.id=i.dataset.ph}};
-const hyd=()=>document.querySelectorAll('img[data-ph]').forEach(async i=>{const l=S.logs.find(x=>x.id===i.dataset.ph);if(l&&typeof l.ph==='string'){if(l.ph.startsWith('g:')){const g=l.ph.slice(2);i.onerror=()=>{i.onerror=()=>miss(i);i.src='https://lh3.googleusercontent.com/d/'+g};i.src='https://drive.google.com/thumbnail?id='+g+'&sz=w1000'}else if(AS){i.onerror=()=>miss(i);i.src='/_blob/'+l.ph}else miss(i);return}const v=await pdb('get',i.dataset.ph);if(v)i.src=v;else miss(i)});
-async function putPh(l,d){if(GU)try{const r=await gpost({a:'photo',data:d.split(',')[1],name:l.id+'.jpg'});if(!r||!r.ok)throw r;l.ph='g:'+r.id;return}catch(e){toast('照片上傳失敗，先存在手機，之後會自動補傳')}else if(AS&&DB)try{l.ph=(await AS.upload(d2b(d))).id;return}catch(e){toast('雲端上傳失敗，改存在手機')}l.ph=true;await pdb('put',l.id,d)}
+const hyd=()=>document.querySelectorAll('img[data-ph]').forEach(async i=>{const l=S.logs.find(x=>x.id===i.dataset.ph);if(l&&typeof l.ph==='string'){if(l.ph.startsWith('f:')){fbPh(i,l.ph.slice(2));return}if(l.ph.startsWith('g:')){const g=l.ph.slice(2);i.onerror=()=>{i.onerror=()=>miss(i);i.src='https://lh3.googleusercontent.com/d/'+g};i.src='https://drive.google.com/thumbnail?id='+g+'&sz=w1000'}else if(AS){i.onerror=()=>miss(i);i.src='/_blob/'+l.ph}else miss(i);return}const v=await pdb('get',i.dataset.ph);if(v)i.src=v;else miss(i)});
+async function putPh(l,d){if(GU)try{const r=await gpost({a:'photo',data:d.split(',')[1],name:l.id+'.jpg'});if(!r||!r.ok)throw r;l.ph=(r.pre||'g:')+r.id;return}catch(e){toast('照片上傳失敗，先存在手機，之後會自動補傳')}else if(AS&&DB)try{l.ph=(await AS.upload(d2b(d))).id;return}catch(e){toast('雲端上傳失敗，改存在手機')}l.ph=true;await pdb('put',l.id,d)}
 function rphSheet(id){const l=S.logs.find(x=>x.id===id);if(!l)return;const p=pl(l.p);pend=null;sheet(`<h3>📷 補上照片</h3><small>${p?esc(nm(p)):'（已刪除）'} · ${ft(l.t)}${l.note?' · '+esc(l.note):''}</small><small>日期會維持原本這筆紀錄的時間。</small><div class="acts"><label class="btn">📷 選照片<input hidden type="file" accept="image/*" data-f></label></div><div class="pv" id="pv"></div><button class="btn" style="width:100%" data-act="rps" data-id="${id}">儲存</button>`)}
 function toast(m){const t=$('#ts');t.textContent=m;t.hidden=false;clearTimeout(t.k);t.k=setTimeout(()=>t.hidden=true,1800)}
 const conf=k=>{if(arm===k){arm=null;return 1}arm=k;toast('再按一次確認');setTimeout(()=>arm=null,3000)};
@@ -224,19 +309,19 @@ return `<div class="top"><h2>🌱 島民圖鑑 <small style="display:inline">${A
 <details class="card"><summary>👼 小天使紀念區（${Dd.length}）</summary>${Dd.map(p=>`<div class="row sm" data-act="pe" data-id="${p.id}">${CAT[p.cat]} ${esc(nm(p))}</div>`).join('')||'<small>目前沒有</small>'}</details>`}
 function inv(){const sh=S.inv.filter(i=>i.lv>0);
 return `<div class="top"><h2>🧺 倉庫</h2><button class="btn" data-act="ie">＋ 新增</button></div>
-${sh.length?`<div class="card shop"><b>🛒 待補充清單</b>${sh.map(i=>`<div class="row sm">${i.ph} ${esc(i.n)} <small>${i.c} · ${LV[i.lv][0]}</small></div>`).join('')}</div>`:''}
-${IC.map(c=>`<div class="card"><b>${c}</b>${S.inv.filter(i=>i.c===c).map(i=>`<div class="row"><span class="gr" data-act="ie" data-id="${i.id}">${i.ph} ${esc(i.n)}</span><button class="pill l${i.lv}" data-act="lv" data-id="${i.id}">${LV[i.lv][1]} ${LV[i.lv][0]}</button></div>`).join('')||'<small>空空的</small>'}</div>`).join('')}
+${sh.length?`<div class="card shop"><b>🛒 待補充清單</b>${sh.map(i=>`<div class="row sm">${i.ph} ${esc(i.n)} <small>${i.c} · ${LV[i.lv][0]}${i.by?' · '+byl(i.by):''}</small></div>`).join('')}</div>`:''}
+${IC.map(c=>`<div class="card"><b>${c}</b>${S.inv.filter(i=>i.c===c).map(i=>`<div class="row"><span class="gr" data-act="ie" data-id="${i.id}">${i.ph} ${esc(i.n)}${i.by?`<small>${byl(i.by)} · ${fd(i.bt)}</small>`:''}</span><button class="pill l${i.lv}" data-act="lv" data-id="${i.id}">${LV[i.lv][1]} ${LV[i.lv][0]}</button></div>`).join('')||'<small>空空的</small>'}</div>`).join('')}
 <small>色點是你的酸鹼標記。點名稱可編輯，點右側按鈕切換庫存狀態。</small>`}
 function logs(){const L=S.logs.filter(l=>lf==='全部'||(l.by&&l.by!==ME)).sort((a,b)=>b.t-a.t).slice(0,120);let h='',cd='';
 L.forEach(l=>{const d=fd(l.t);if(d!==cd){cd=d;h+=`<div class="dh">${d}（${wk(l.t)}）</div>`}const p=pl(l.p),n=p?esc(nm(p)):'（已刪除）';
 const tx={w:(l.r?'雨水 · ':'澆水 · ')+n,r:'☔ 今天下雨',f:'施肥 · '+n+(l.fert?'（'+esc(l.fert)+'）':''),p:'快照 · '+n,d:n+' 變成小天使'}[l.y];
-h+=`<div class="card lg"><span>${{w:'💧',r:'☔',f:'🧪',p:'📸',d:'👼'}[l.y]}</span><div class="gr"><b>${tx}</b><small>${ft(l.t)}${who(l)?' · '+(mav(l.by)||'👤 ')+esc(who(l)):''}${l.note?' · '+esc(l.note):''}</small>${l.ph?`<img class="big" data-ph="${l.id}">`:''}</div><button class="ib" data-act="ld" data-id="${l.id}">✕</button></div>`});
+h+=`<div class="card lg"><span>${{w:'💧',r:'☔',f:'🧪',p:'📸',d:'👼'}[l.y]}</span><div class="gr"><b>${tx}</b><small>${ft(l.t)}${who(l)?' · '+(mav(l.by)||'👤 ')+esc(who(l)):''}${l.note?' · '+esc(l.note):''}</small>${l.ph?`<img class="big" data-ph="${l.id}">`:''}</div>${OWN?`<button class="ib" data-act="ld" data-id="${l.id}">✕</button>`:''}</div>`});
 return `<div class="top"><h2>📖 島民日記</h2><button class="btn" data-act="set">⚙️ 設定</button></div><div class="chips"><button class="chip ${lf==='全部'?'on':''}" data-act="lf" data-k="全部">全部</button><button class="chip ${lf==='家人'?'on':''}" data-act="lf" data-k="家人">👤 只看其他人記的</button></div>${h||'<div class="card">還沒有紀錄。到「今天」勾選第一次澆水吧！</div>'}`}
 function gallery(){const L=S.logs.filter(l=>l.y==='p'&&l.ph).sort((a,b)=>b.t-a.t),ids=[...new Set(L.map(l=>l.p))].filter(i=>pl(i)),V=L.filter(l=>gf==='全部'||l.p===gf);
 return `<div class="top"><h2>🖼️ 植物相簿 <small style="display:inline">${L.length} 張</small></h2><button class="btn" data-act="sn">📷 上傳</button></div>
 <div class="chips"><button class="chip ${gf==='全部'?'on':''}" data-act="gf" data-k="全部">全部</button>${ids.map(i=>`<button class="chip ${gf===i?'on':''}" data-act="gf" data-k="${i}">${esc(nm(pl(i)))}</button>`).join('')}</div>
-<div class="gg">${V.map((l,i)=>`<div class="pol" style="--rot:${i%2?1.5:-1.5}deg" data-act="vp" data-id="${l.id}"><img data-ph="${l.id}"><b>${esc(nm(pl(l.p)))}</b><small>${fd(l.t)}${l.note?' · '+esc(l.note):''}</small></div>`).join('')||'<div class="card" style="grid-column:1/-1">還沒有照片，按「＋ 快照」拍第一張吧！</div>'}</div>`}
-function render(){if(GU)OWN=!!(me()&&me().ow);$('#app').innerHTML=(GU||DB||tab!=='today'?'':'<div class="card" style="background:var(--y);color:#3a2c00" data-act="set">⚠️ 資料目前只存在這支手機。點這裡（或「📖 日記 → ⚙️ 設定」）設定雲端同步，家人就能一起用。</div>')+{today,plants,gallery,inv,logs}[tab]();document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===tab));hyd()}
+<div class="gg">${V.map((l,i)=>`<div class="pol" style="--rot:${i%2?1.5:-1.5}deg" data-act="vp" data-id="${l.id}"><img data-ph="${l.id}"><b>${esc(nm(pl(l.p)))}</b><small>${fd(l.t)}${l.note?' · '+esc(l.note):''}</small>${l.by?`<small>${byl(l.by)}</small>`:''}</div>`).join('')||'<div class="card" style="grid-column:1/-1">還沒有照片，按「＋ 快照」拍第一張吧！</div>'}</div>`}
+function render(){if(FBM&&!FU)return;if(GU)OWN=FBM?ISO:!!(me()&&me().ow);$('#app').innerHTML=(GU||DB||tab!=='today'?'':'<div class="card" style="background:var(--y);color:#3a2c00" data-act="set">⚠️ 資料目前只存在這支手機。點這裡（或「📖 日記 → ⚙️ 設定」）設定雲端同步，家人就能一起用。</div>')+{today,plants,gallery,inv,logs}[tab]();document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===tab));hyd()}
 const sheet=h=>{$('#sc').innerHTML=h;$('#sh').hidden=false;$('.pn').scrollTop=0};
 const opt=(a,sel)=>a.map(x=>{const v=Array.isArray(x)?x[0]:x,l=Array.isArray(x)?x[1]:x;return `<option value="${esc(v)}" ${v===sel?'selected':''}>${esc(l)}</option>`}).join('');
 const alive=()=>S.plants.filter(p=>!p.dead);
@@ -248,7 +333,7 @@ function fertSheet(ids=[]){const F=S.inv.filter(i=>i.c==='肥料');sheet(`<h3>�
 const pdt=p=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(p.date||'');if(!m)return '';const t=new Date(+m[1],+m[2]-1,+m[3]).getTime(),n=Math.floor((day(Date.now())-t)/D)+1;return `<small>🌱 ${m[1]}/${+m[2]}/${+m[3]} 種下${n>0?' · 第 '+n+' 天':''}</small>`};
 function pView(id){const p=pl(id);if(!p)return;const ph=S.logs.filter(l=>l.p===id&&l.y==='p'&&l.ph).sort((a,b)=>b.t-a.t),lp=ph[0],lf=S.logs.filter(l=>l.p===id&&l.y==='f').sort((a,b)=>b.t-a.t)[0],sn=(SUN.find(s=>s[0]===p.sun)||['',''])[1],w=S.season==='w';
 const B=(h,b)=>b?`<details class="card blk" open><summary>${h}</summary><div>${b}</div></details>`:'';
-sheet(`<div class="vh">${lp?`<img class="th" data-ph="${lp.id}">`:`<div class="th">${CAT[p.cat]}</div>`}<div><h3 style="margin:0">${esc(p.name)}</h3>${p.note?`<small>🏷 ${esc(p.note)}</small>`:''}<small>${p.cat}${p.fam?' · '+esc(p.fam):''}${p.dead?' · 👼 小天使':''}</small>${p.own?`<small>主人：${mav(p.own)}${esc(mnm(p.own))}</small>`:''}${pdt(p)}</div></div>
+sheet(`<div class="vh">${lp?`<img class="th" data-ph="${lp.id}">`:`<div class="th">${CAT[p.cat]}</div>`}<div><h3 style="margin:0">${esc(p.name)}</h3>${p.note?`<small>🏷 ${esc(p.note)}</small>`:''}<small>${p.cat}${p.fam?' · '+esc(p.fam):''}${p.dead?' · 👼 小天使':''}</small>${p.own?`<small>主人：${mav(p.own)}${esc(mnm(p.own))}</small>`:''}${pdt(p)}${pby(p)}</div></div>
 ${p.ai?'<small>✨ 部分資料為 AI 建議，請自行確認</small>':''}
 ${B('💧 澆水',`<div class="kv"><span class="${w?'':'on'}">☀️ 夏季</span>每 ${p.ivS} 天${p.tm===2?'，每天 2 次':''}</div><div class="kv"><span class="${w?'on':''}">❄️ 冬季</span>每 ${p.ivW} 天</div><small>${lt(p)}　${p.rain?'☔ 淋得到雨':'☂️ 不淋雨'}</small>${p.water?`<div>${esc(p.water)}</div>`:''}`)}
 ${B('🔆 日照',sn?`${p.sun} ${sn}`:'')}${B('🌡 適溫',esc(p.temp||''))}${B('🗓 生長季節',esc(p.season||''))}${B('🪴 土壤',p.soil?`${p.soil} ${PHN[p.soil]}`:'')}
@@ -268,17 +353,17 @@ ${T('pse','🗓 生長季節',p.season)}${T('ptp','🌡 適溫',p.temp)}${T('pwa
 ${S.members.length?`<label>主人<select id="pow">${opt([['','🏝️ 大家的'],...S.members.map(m=>[m.id,m.id===ME?m.name+'（我）':m.name])],p.own||'')}</select></label>`:''}
 <label>購入 / 種植日<input id="pt" type="date" value="${p.date||''}"></label>
 <button class="btn" style="width:100%" data-act="ps" data-id="${id||''}">儲存</button>
-${id?`<div class="acts"><button class="btn red" data-act="${p.dead?'rv':'dd'}" data-id="${id}">${p.dead?'🌱 復活':'👼 變成小天使'}</button><button class="btn red" data-act="dp" data-id="${id}">刪除</button></div>`:''}`)}
+${id?`<div class="acts"><button class="btn red" data-act="${p.dead?'rv':'dd'}" data-id="${id}">${p.dead?'🌱 復活':'👼 變成小天使'}</button>${OWN?`<button class="btn red" data-act="dp" data-id="${id}">刪除</button>`:''}</div>`:''}`)}
 function iSheet(id){const i=S.inv.find(x=>x.id===id)||{c:'土壤',n:'',ph:'',lv:0};
 sheet(`<h3>${id?'編輯物料':'🧺 新增物料'}</h3><label>名稱<input id="in" value="${esc(i.n)}"></label><div class="two"><label>類別<select id="ic">${opt(IC,i.c)}</select></label><label>酸鹼色標<select id="ip">${PH.map(x=>`<option value="${x}" ${x===i.ph?'selected':''}>${x} ${PHN[x]||'未設定'}</option>`).join('')}</select></label></div><label>庫存<select id="il">${LV.map((l,k)=>`<option value="${k}" ${k===i.lv?'selected':''}>${l[1]} ${l[0]}</option>`).join('')}</select></label>
-<button class="btn" style="width:100%" data-act="is" data-id="${id||''}">儲存</button>${id?`<div class="acts"><button class="btn red" data-act="di" data-id="${id}">刪除</button></div>`:''}`)}
-function setSheet(){sheet(`<h3>⚙️ 設定</h3><div class="acts"><button class="btn s alt" data-act="prof">${me()?mav(ME):'👤 '}我的頭貼</button><button class="btn s alt" data-act="th">🌙 夜間模式</button></div><small>🎨 色系（只改這支手機）</small><div class="chips">${THM.map(x=>`<button class="chip ${(lgS('isl-cs')||'sage')===x[0]?'on':''}" data-act="cs" data-k="${x[0]}">${x[1]}</button>`).join('')}</div>${OWN||!GU?`<small>👑 管理者專區${GU?' · ☁️ 已連線雲端':''}</small><div class="acts"><button class="btn s" data-act="gs">☁️ 雲端同步</button>${OWN?'<button class="btn s" data-act="bk">📤 匯出</button><button class="btn s" data-act="im">📥 匯入</button>':''}</div>`:''}`)}
+<button class="btn" style="width:100%" data-act="is" data-id="${id||''}">儲存</button>${id&&OWN?`<div class="acts"><button class="btn red" data-act="di" data-id="${id}">刪除</button></div>`:''}`)}
+function setSheet(){sheet(`<h3>⚙️ 設定</h3><div class="acts">${FBM?'<button class="btn s alt" data-act="acct">🔑 帳號</button>':''}<button class="btn s alt" data-act="prof">${me()?mav(ME):'👤 '}我的頭貼</button><button class="btn s alt" data-act="th">🌙 夜間模式</button></div><small>🎨 色系（只改這支手機）</small><div class="chips">${THM.map(x=>`<button class="chip ${(lgS('isl-cs')||'sage')===x[0]?'on':''}" data-act="cs" data-k="${x[0]}">${x[1]}</button>`).join('')}</div>${OWN||!GU?`<small>👑 管理者專區${GU?' · ☁️ 已連線雲端':''}</small><div class="acts">${FBM?'':'<button class="btn s" data-act="gs">☁️ 雲端同步</button>'}${OWN?'<button class="btn s" data-act="bk">📤 匯出</button><button class="btn s" data-act="im">📥 匯入</button>':''}</div>`:''}`)}
 function profSheet(av,name){const m=me();AV={sk:0,hs:0,hc:0,ey:0,mo:0,ac:0,bg:0,...(m&&m.av),...av};
 sheet(`<h3>👤 我的島民卡</h3><div id="avp" style="width:120px;margin:4px auto 8px">${avSvg(AV)}</div><label>名字<input id="mn" maxlength="10" placeholder="例：小島民" value="${esc(name!=null?name:(m?m.name:''))}"></label>
 ${Object.keys(APN).map(k=>`<small style="margin-top:8px">${APN[k]}</small><div class="chips" style="flex-wrap:wrap;padding:6px">${AP[k].map((v,i)=>v[0]==='#'?`<button class="chip ${AV[k]===i?'on':''}" style="background:${v};width:34px;height:34px;padding:0" data-act="avp" data-k="${k}" data-v="${i}"></button>`:`<button class="chip ${AV[k]===i?'on':''}" data-act="avp" data-k="${k}" data-v="${i}">${v}</button>`).join('')}</div>`).join('')}
 <div class="acts"><button class="btn alt" data-act="avr">🎲 隨機</button><button class="btn" data-act="avs">儲存</button></div>${clm()}`)}
-const clm=()=>{const O=(S.members||[]).filter(x=>x.id!==ME);if(!O.length)return '';const L=O.map(x=>`<button class="chip" data-act="claim" data-id="${x.id}"><span class="mav">${avSvg(x.av)}</span>${esc(x.name)}${x.ow?' 👑':''}</button>`).join('');return me()?`<details class="card blk"><summary>🔄 換成其他島民身分</summary><small>換了網址或手機時，用這個找回原本的自己。</small><div class="chips" style="flex-wrap:wrap">${L}</div></details>`:`<div class="card"><b>👋 以前用過嗎？</b><small>換了網址或手機，就會被當成新島民。點你原本的頭貼就能找回自己，不用重做。</small><div class="chips" style="flex-wrap:wrap">${L}</div></div>`};
-function gsSheet(){const web=/^https?:$/.test(location.protocol),link=GU&&web?location.href.split('#')[0]+'#join='+encodeURIComponent(GU):'';
+const clm=()=>{if(FBM)return '';const O=(S.members||[]).filter(x=>x.id!==ME);if(!O.length)return '';const L=O.map(x=>`<button class="chip" data-act="claim" data-id="${x.id}"><span class="mav">${avSvg(x.av)}</span>${esc(x.name)}${x.ow?' 👑':''}</button>`).join('');return me()?`<details class="card blk"><summary>🔄 換成其他島民身分</summary><small>換了網址或手機時，用這個找回原本的自己。</small><div class="chips" style="flex-wrap:wrap">${L}</div></details>`:`<div class="card"><b>👋 以前用過嗎？</b><small>換了網址或手機，就會被當成新島民。點你原本的頭貼就能找回自己，不用重做。</small><div class="chips" style="flex-wrap:wrap">${L}</div></div>`};
+function gsSheet(){if(FBM)return acctSheet();const web=/^https?:$/.test(location.protocol),link=GU&&web?location.href.split('#')[0]+'#join='+encodeURIComponent(GU):'';
 sheet(`<h3>☁️ 雲端同步</h3>${GU?`<small>✅ 已連線 Google 試算表。</small>
 ${web?`<b>邀請家人</b><small>把這個連結傳給家人，點開後做好島民卡就加入了。</small><textarea id="bt" data-act="sel" readonly style="min-height:90px">${esc(link)}</textarea><div class="acts"><button class="btn alt" data-act="bc">📋 複製邀請連結</button></div>`
 :`<div class="card" style="background:var(--y);color:#3a2c00"><b>⚠️ 你現在是用手機或電腦裡的檔案開啟</b><small style="color:#3a2c00">這種情況下沒有可以分享的網址，家人打不開。建議把 HTML 放上 GitHub Pages，大家都從那個網址開。</small></div>`}
@@ -290,6 +375,7 @@ document.addEventListener('input',e=>{if(e.target.id==='pq'){pq=e.target.value;$
 document.addEventListener('change',e=>{const t=e.target;if(t.dataset.f!==undefined&&t.files[0])pick(t.files[0])});
 document.addEventListener('click',async e=>{const t=e.target.closest('[data-act]');if(!t)return;const a=t.dataset.act,id=t.dataset.id,now=Date.now();
 const add=(y,p,x={})=>S.logs.push({id:uid(),t:now,y,p,by:ME,ow:OWN?1:0,...x});
+if('dp di ld'.split(' ').includes(a)&&!OWN)return toast('只有管理者可以刪除');
 if('bk im br dl pst gs gsv gdc'.split(' ').includes(a)&&!OWN&&!(!GU&&'gs gsv'.includes(a)))return;
 switch(a){
 case'nv':tab=t.dataset.t;render();scrollTo(0,0);return;
@@ -299,19 +385,20 @@ case'claim':{const m=mem(id);if(!m)return;if(!conf('cl'+id))return;const old=ME;
 case'rps':{const l=S.logs.find(x=>x.id===id);if(!l)return;if(!pend)return toast('先選一張照片');t.textContent='⏳ 上傳中…';t.disabled=true;await putPh(l,pend.d);toast('照片補好了 📸');save();close();return}case'set':setSheet();return;
 case'avp':{AV[t.dataset.k]=+t.dataset.v;$('#avp').innerHTML=avSvg(AV);t.parentNode.querySelectorAll('.chip').forEach(c=>c.classList.toggle('on',c===t));return}
 case'avr':{const o={};for(const k in AP)o[k]=Math.floor(Math.random()*AP[k].length);profSheet(o,$('#mn').value);return}
-case'avs':{const n=$('#mn').value.trim();if(!n)return toast('取個名字吧');const m=me();if(m){m.name=n;m.av={...AV}}else S.members.push({id:ME,name:n,av:{...AV},ow:(NEWOW||!GU)?1:0});NEWOW=0;toast('島民卡已儲存 ✨');save();close();return}
+case'avs':{const n=$('#mn').value.trim();if(!n)return toast('取個名字吧');const m=me();if(m){m.name=n;m.av={...AV}}else S.members.push({id:ME,name:n,av:{...AV},ow:(NEWOW||!GU||(FBM&&ISO))?1:0});NEWOW=0;toast('島民卡已儲存 ✨');save();close();return}
 case'cs':lsS('isl-cs',t.dataset.k);applyCs();render();setSheet();return;
-case'gs':gsSheet();return;
+case'gs':gsSheet();return;case'acct':acctSheet();return;
+case'lin':case'reg':case'fpw':case'fadd':case'fdel':case'fmig':case'fout':return fbAct(a,t,id);
 case'gsv':{const u=$('#gu').value.trim();if(!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u)){$('#bm').textContent='⚠️ 網址格式不對，要是 https://script.google.com/macros/s/…/exec';return}
 $('#bm').textContent='⏳ 連線中…';t.disabled=true;let r;try{r=await (await fetch(u+'?a=all&_='+Date.now())).json();if(!r||!r.ok)throw 0}catch{t.disabled=false;$('#bm').textContent='⚠️ 連不上。請確認部署時「誰可以存取」選「所有人」，網址是 /exec 結尾。';return}
 const fam=t.dataset.k==='fam';GU=u;lsS('isl-gu',u);NEWOW=fam?0:1;const empty=!(r.plants||[]).length;if(fam){applyServer(r);toast('已加入小陽台島 🏝️')}else if(empty){syn={};await gflush();toast('已上傳這支手機的資料 ☁️')}else{applyServer(r);toast('已載入雲端資料 ☁️')}if(!fam)upPh();close();if(!me())profSheet();else if(!fam){me().ow=1;save()}else render();return}
 case'gdc':if(!conf('gdc'))return;GU=null;lsS('isl-gu',null);lsS('isl-syn',null);syn={};OWN=true;close();toast('已中斷，資料留在這支手機');return;
 case'gm':gm=t.dataset.k;break;case'sa':showAll=!showAll;break;case'fc':fc=t.dataset.k;break;case'gf':gf=t.dataset.k;break;case'srt':srt=t.dataset.k;break;case'lf':lf=t.dataset.k;break;
-case'vp':{const l=S.logs.find(x=>x.id===id),p=l&&pl(l.p);if(!p)return;sheet(`<h3>📸 ${esc(nm(p))}</h3><div class="pol" style="max-width:300px;margin:12px auto 14px"><img data-ph="${l.id}"><b>${esc(nm(p))}</b><small>${ft(l.t)}${l.note?' · '+esc(l.note):''}</small></div><div class="acts"><button class="btn alt" data-act="pe" data-id="${p.id}">看這株的資料</button></div>`);hyd();return}
+case'vp':{const l=S.logs.find(x=>x.id===id),p=l&&pl(l.p);if(!p)return;sheet(`<h3>📸 ${esc(nm(p))}</h3><div class="pol" style="max-width:300px;margin:12px auto 14px"><img data-ph="${l.id}"><b>${esc(nm(p))}</b><small>${ft(l.t)}${l.note?' · '+esc(l.note):''}</small>${l.by?`<small>📸 ${byl(l.by)}</small>`:''}</div><div class="acts"><button class="btn alt" data-act="pe" data-id="${p.id}">看這株的資料</button></div>`);hyd();return}
 case'dl':try{await DL.save({filename:'balcony-island-backup.json',data:JSON.stringify(S)});$('#bm').textContent='✅ 已送出下載（照片存在雲端，不在檔案內）'}catch(e){$('#bm').textContent='⚠️ 下載失敗（'+(e.code||'')+'）'}return;
 case'w':{const p=pl(id);if(cnt(p)>=nd(p)){const L=S.logs.filter(l=>l.y==='w'&&l.p===id&&day(l.t)===day(now)),g=L[L.length-1];S.logs=S.logs.filter(l=>l!==g)}else add('w',id);break}
 case'wg':t.dataset.ids.split(',').forEach(i=>{if(!wet(pl(i)))add('w',i)});break;
-case'lv':{const i=S.inv.find(x=>x.id===id);i.lv=(i.lv+1)%3;break}
+case'lv':{const i=S.inv.find(x=>x.id===id);i.lv=(i.lv+1)%3;i.by=ME;i.bt=now;break}
 case'pe':id?pView(id):pSheet('');return;case'pm':pSheet(id);return;
 case'ss':S.season=S.season==='w'?'s':'w';toast(S.season==='w'?'已切換為冬季 ❄️':'已切換為夏季 ☀️');break;
 case'rn':{const td=l=>day(l.t)===day(now);if(rainOn())S.logs=S.logs.filter(l=>!(td(l)&&(l.y==='r'||(l.y==='w'&&l.r))));else{add('r','');alive().filter(p=>p.rain).forEach(p=>{for(let k=cnt(p);k<nd(p);k++)add('w',p.id,{r:1})})}break}
@@ -321,17 +408,17 @@ if(!r||typeof r!=='object')throw 0;const set=(i,v)=>{if(v!=null&&v!=='')$('#'+i)
 t.textContent=b;t.disabled=false;return}case'ie':iSheet(id);return;case'sn':snapSheet(id);return;
 case'fe':fertSheet(id?[id]:[]);return;
 case'tg':t.classList.toggle('on');return;
-case'sns':{const p=$('#sp').value,note=$('#sn').value.trim();if(!pend&&!note)return toast('拍張照或寫點備註吧');const l={id:uid(),t:pend?pend.t:now,y:'p',p,note,ph:!!pend,by:ME,ow:OWN?1:0};if(pend){let ok=0;t.textContent='⏳ 上傳中…';t.disabled=true;if(GU)try{const r=await gpost({a:'photo',data:pend.d.split(',')[1],name:l.id+'.jpg'});if(!r||!r.ok)throw r;l.ph='g:'+r.id;ok=1}catch(e){toast('照片上傳失敗，先存在手機，之後會自動補傳')}else if(AS&&DB)try{l.ph=(await AS.upload(d2b(pend.d))).id;ok=1}catch(e){toast('雲端上傳失敗（'+(e.code||'')+'），改存在手機')}if(!ok)await pdb('put',l.id,pend.d)}S.logs.push(l);toast('快照已儲存 📸');save();close();return}
+case'sns':{const p=$('#sp').value,note=$('#sn').value.trim();if(!pend&&!note)return toast('拍張照或寫點備註吧');const l={id:uid(),t:pend?pend.t:now,y:'p',p,note,ph:!!pend,by:ME,ow:OWN?1:0};if(pend){let ok=0;t.textContent='⏳ 上傳中…';t.disabled=true;if(GU)try{const r=await gpost({a:'photo',data:pend.d.split(',')[1],name:l.id+'.jpg'});if(!r||!r.ok)throw r;l.ph=(r.pre||'g:')+r.id;ok=1}catch(e){toast('照片上傳失敗，先存在手機，之後會自動補傳')}else if(AS&&DB)try{l.ph=(await AS.upload(d2b(pend.d))).id;ok=1}catch(e){toast('雲端上傳失敗（'+(e.code||'')+'），改存在手機')}if(!ok)await pdb('put',l.id,pend.d)}S.logs.push(l);toast('快照已儲存 📸');save();close();return}
 case'fes':{const ids=[...document.querySelectorAll('#sc .chip.on')].map(c=>c.dataset.id);if(!ids.length)return toast('先選要施肥的植物');ids.forEach(i=>add('f',i,{fert:$('#ff').value,note:$('#fn').value.trim()}));toast('施肥已記錄 🧪');save();close();return}
-case'ps':{const g=x=>$('#'+x).value,o={name:g('pn').trim(),note:g('pk').trim(),cat:g('pc'),sun:g('ps'),ivS:Math.max(1,+g('pi')||1),ivW:Math.max(1,+g('pw')||1),tm:+g('ptm'),rain:+g('pr'),soil:g('po'),fam:g('pf').trim(),season:g('pse').trim(),temp:g('ptp').trim(),water:g('pwa').trim(),fert:g('pfe').trim(),tip:g('ptip').trim(),date:g('pt'),ai:aiOn};if($('#pow'))o.own=g('pow');if(!o.name)return toast('請輸入名稱');let k=id;if(id)Object.assign(pl(id),o);else{k=uid();S.plants.push({id:k,...o})}toast('已儲存 🌱');save();render();pView(k);return}
-case'cp':{const p=pl(id),n=S.plants.filter(x=>x.name===p.name).length,N='一二三四五六七八九十';if(!p.note)p.note='一世';const q={...p,id:uid(),note:(N[n]||n+1)+'世',date:new Date().toISOString().slice(0,10)};delete q.dead;S.plants.push(q);save();pSheet(q.id);toast('已新增 '+q.note);return}
+case'ps':{const g=x=>$('#'+x).value,o={name:g('pn').trim(),note:g('pk').trim(),cat:g('pc'),sun:g('ps'),ivS:Math.max(1,+g('pi')||1),ivW:Math.max(1,+g('pw')||1),tm:+g('ptm'),rain:+g('pr'),soil:g('po'),fam:g('pf').trim(),season:g('pse').trim(),temp:g('ptp').trim(),water:g('pwa').trim(),fert:g('pfe').trim(),tip:g('ptip').trim(),date:g('pt'),ai:aiOn};if($('#pow'))o.own=g('pow');if(!o.name)return toast('請輸入名稱');o.ub=ME;o.ut=now;let k=id;if(id)Object.assign(pl(id),o);else{k=uid();S.plants.push({id:k,cb:ME,ct:now,...o})}toast('已儲存 🌱');save();render();pView(k);return}
+case'cp':{const p=pl(id),n=S.plants.filter(x=>x.name===p.name).length,N='一二三四五六七八九十';if(!p.note)p.note='一世';const q={...p,id:uid(),note:(N[n]||n+1)+'世',date:new Date().toISOString().slice(0,10),cb:ME,ct:now,ub:ME,ut:now};delete q.dead;S.plants.push(q);save();pSheet(q.id);toast('已新增 '+q.note);return}
 case'th':{const d=document.documentElement,on=d.dataset.theme==='dark';if(on)delete d.dataset.theme;else d.dataset.theme='dark';try{localStorage.setItem('isl-th',on?'l':'d')}catch{}applyCs();return}
 case'dd':add('d',id);pl(id).dead=1;save();close();return;
 case'rv':delete pl(id).dead;save();close();return;
 case'dp':if(!conf('dp'+id))return;S.plants=S.plants.filter(p=>p.id!==id);S.logs=S.logs.filter(l=>l.p!==id);save();close();return;
-case'is':{const o={c:$('#ic').value,n:$('#in').value.trim(),ph:$('#ip').value,lv:+$('#il').value};if(!o.n)return toast('請輸入名稱');if(id)Object.assign(S.inv.find(x=>x.id===id),o);else S.inv.push({id:uid(),...o});save();close();return}
+case'is':{const o={c:$('#ic').value,n:$('#in').value.trim(),ph:$('#ip').value,lv:+$('#il').value,by:ME,bt:now};if(!o.n)return toast('請輸入名稱');if(id)Object.assign(S.inv.find(x=>x.id===id),o);else S.inv.push({id:uid(),...o});save();close();return}
 case'di':if(!conf('di'+id))return;S.inv=S.inv.filter(x=>x.id!==id);save();close();return;
-case'ld':{if(!conf('ld'+id))return;const g=S.logs.find(x=>x.id===id);if(g&&typeof g.ph==='string'){if(g.ph.startsWith('g:')){if(GU)gpost({a:'delphoto',id:g.ph.slice(2)}).catch(()=>{})}else if(AS)AS.delete(g.ph).catch(()=>{})}pdb('del',id);S.logs=S.logs.filter(x=>x.id!==id);break}
+case'ld':{if(!conf('ld'+id))return;const g=S.logs.find(x=>x.id===id);if(g&&typeof g.ph==='string'){if(/^[gf]:/.test(g.ph)){if(GU&&g.ph[0]===(FBM?'f':'g'))gpost({a:'delphoto',id:g.ph.slice(2)}).catch(()=>{})}else if(AS)AS.delete(g.ph).catch(()=>{})}pdb('del',id);S.logs=S.logs.filter(x=>x.id!==id);break}
 case'bk':sheet(`<h3>📤 匯出備份</h3><small>點一下文字框會自動全選，再按「複製」，或長按選「複製」。</small><textarea id="bt" data-act="sel" readonly style="min-height:160px">${esc(JSON.stringify(S))}</textarea><div class="acts"><button class="btn alt" data-act="bc">複製</button>${DL?'<button class="btn alt" data-act="dl">💾 存成檔案</button>':''}</div><small id="bm"></small>`);return;
 case'sel':t.select();t.setSelectionRange(0,1e9);return;
 case'im':sheet(`<h3>📥 匯入備份</h3><small>把舊版複製的備份文字貼到下面的空白框，再按「匯入」。會覆蓋這個版本目前的資料。</small><textarea id="bt" placeholder="在這裡長按 → 貼上" style="min-height:160px"></textarea><div class="acts"><button class="btn alt" data-act="pst">📋 貼上</button><button class="btn red" data-act="br">匯入</button></div><small id="bm"></small>`);return;
