@@ -1,0 +1,42 @@
+rules_version = '2';
+// 小陽台島｜Firestore 權限規則
+// 貼到 Firebase 主控台 → Firestore Database → 規則，按「發布」。
+//   users/{uid}           這個帳號屬於哪一座島（只有本人讀得到）
+//   islands/{島id}        owner 管理者、members 島民帳號清單、names 帳號名稱、season 季節
+//   islands/{島id}/...    植物、倉庫、紀錄、島民卡、照片：只有島上成員能讀寫
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function island(i) { return get(/databases/$(database)/documents/islands/$(i)).data; }
+
+    match /users/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      // 自己建立新的島（島id = 自己的uid），或管理者幫家人開帳號（指向管理者的島）
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['island'])
+        && ((request.auth.uid == uid && request.resource.data.island == uid)
+            || island(request.resource.data.island).owner == request.auth.uid);
+    }
+
+    match /islands/{i} {
+      allow read: if signedIn() && request.auth.uid in resource.data.members;
+      allow create: if signedIn() && i == request.auth.uid
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.members == [request.auth.uid];
+      // 管理者：可以改成員名單（不能換掉管理者、不能把自己移除）
+      // 一般島民：只能改季節
+      allow update: if signedIn() && (
+        (resource.data.owner == request.auth.uid
+          && request.resource.data.owner == resource.data.owner
+          && request.auth.uid in request.resource.data.members)
+        || (request.auth.uid in resource.data.members
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['season'])));
+
+      match /{col}/{doc} {
+        allow read, write: if signedIn()
+          && col in ['plants', 'inv', 'logs', 'members', 'photos']
+          && request.auth.uid in island(i).members;
+      }
+    }
+  }
+}
