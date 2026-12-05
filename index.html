@@ -58,7 +58,7 @@ small{color:var(--sub);font-size:12.5px;display:block}#app>small{color:var(--ink
 .card{background:var(--card);border:3px solid var(--line);border-radius:24px;box-shadow:0 4px 0 var(--sh);padding:12px 14px;margin:12px 0}
 .top{display:flex;justify-content:space-between;align-items:center;margin:6px 0 10px;gap:8px;background:var(--g2);border-radius:22px;padding:10px 14px;box-shadow:0 3px 0 var(--sh)}
 .hero{display:flex;gap:10px;align-items:center;margin:4px 0 12px}
-.av{font-size:44px;width:68px;height:68px;border-radius:50%;background:var(--g2);border:3px solid var(--g);display:grid;place-items:center;flex:none}
+.av svg{width:100%;height:100%;display:block}.av{cursor:pointer;overflow:hidden;font-size:44px;width:68px;height:68px;border-radius:50%;background:var(--g2);border:3px solid var(--g);display:grid;place-items:center;flex:none}
 .bub{position:relative;background:var(--card);border:3px solid var(--line);border-radius:22px;padding:8px 14px;flex:1}
 .bub:before{content:"";position:absolute;left:-11px;top:24px;width:16px;height:16px;background:var(--card);border-left:3px solid var(--line);border-bottom:3px solid var(--line);transform:rotate(45deg)}
 .bub b{font-weight:900}
@@ -185,7 +185,11 @@ if(DB){if(!fresh){const o=docs();for(const k in o)syn[k]=JSON.stringify(o[k])}aw
 render()}
 const idb=new Promise(r=>{try{const q=indexedDB.open('isl',1);q.onupgradeneeded=()=>q.result.createObjectStore('p');q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)}catch{r(null)}});
 const pdb=async(m,k,v)=>{const d=await idb;if(!d)return;return new Promise(r=>{try{const o=d.transaction('p',m==='get'?'readonly':'readwrite').objectStore('p'),q=m==='get'?o.get(k):m==='put'?o.put(v,k):o.delete(k);q.onsuccess=()=>r(q.result);q.onerror=()=>r()}catch{r()}})};
-const hyd=()=>document.querySelectorAll('img[data-ph]').forEach(async i=>{const l=S.logs.find(x=>x.id===i.dataset.ph);if(l&&typeof l.ph==='string'){if(l.ph.startsWith('g:')){const g=l.ph.slice(2);i.onerror=()=>{i.onerror=null;i.src='https://lh3.googleusercontent.com/d/'+g};i.src='https://drive.google.com/thumbnail?id='+g+'&sz=w1000'}else i.src='/_blob/'+l.ph;return}const v=await pdb('get',i.dataset.ph);if(v)i.src=v});
+const MISS='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 400"><rect width="300" height="400" fill="#eef3ea"/><text x="150" y="185" font-size="64" text-anchor="middle">📷</text><text x="150" y="250" font-size="26" text-anchor="middle" fill="#6b7d66">照片沒有帶過來</text><text x="150" y="288" font-size="26" text-anchor="middle" fill="#2e8a67">點我補上</text></svg>');
+const miss=i=>{i.onerror=null;i.src=MISS;if(!i.classList.contains('th')){i.dataset.act='rph';i.dataset.id=i.dataset.ph}};
+const hyd=()=>document.querySelectorAll('img[data-ph]').forEach(async i=>{const l=S.logs.find(x=>x.id===i.dataset.ph);if(l&&typeof l.ph==='string'){if(l.ph.startsWith('g:')){const g=l.ph.slice(2);i.onerror=()=>{i.onerror=()=>miss(i);i.src='https://lh3.googleusercontent.com/d/'+g};i.src='https://drive.google.com/thumbnail?id='+g+'&sz=w1000'}else if(AS){i.onerror=()=>miss(i);i.src='/_blob/'+l.ph}else miss(i);return}const v=await pdb('get',i.dataset.ph);if(v)i.src=v;else miss(i)});
+async function putPh(l,d){if(GU)try{const r=await gpost({a:'photo',data:d.split(',')[1],name:l.id+'.jpg'});if(!r||!r.ok)throw r;l.ph='g:'+r.id;return}catch(e){toast('照片上傳失敗，先存在手機，之後會自動補傳')}else if(AS&&DB)try{l.ph=(await AS.upload(d2b(d))).id;return}catch(e){toast('雲端上傳失敗，改存在手機')}l.ph=true;await pdb('put',l.id,d)}
+function rphSheet(id){const l=S.logs.find(x=>x.id===id);if(!l)return;const p=pl(l.p);pend=null;sheet(`<h3>📷 補上照片</h3><small>${p?esc(nm(p)):'（已刪除）'} · ${ft(l.t)}${l.note?' · '+esc(l.note):''}</small><small>日期會維持原本這筆紀錄的時間。</small><div class="acts"><label class="btn">📷 選照片<input hidden type="file" accept="image/*" data-f></label></div><div class="pv" id="pv"></div><button class="btn" style="width:100%" data-act="rps" data-id="${id}">儲存</button>`)}
 function toast(m){const t=$('#ts');t.textContent=m;t.hidden=false;clearTimeout(t.k);t.k=setTimeout(()=>t.hidden=true,1800)}
 const conf=k=>{if(arm===k){arm=null;return 1}arm=k;toast('再按一次確認');setTimeout(()=>arm=null,3000)};
 const nm=p=>p.name+(p.note?'（'+p.note+'）':''),pl=id=>S.plants.find(p=>p.id===id),last=(id,y)=>S.logs.reduce((m,l)=>l.p===id&&l.y===y&&l.t>m?l.t:m,0)||null;
@@ -198,7 +202,7 @@ function today(){const A=S.plants.filter(p=>!p.dead),L=A.filter(p=>showAll||due(
 L.forEach(p=>{const k=gm==='freq'?iv(p):p.cat;(g[k]=g[k]||[]).push(p)});
 const ks=Object.keys(g).sort((a,b)=>gm==='freq'?a-b:Object.keys(CAT).indexOf(a)-Object.keys(CAT).indexOf(b)),n=Date.now();
 const row=p=>`<div class="row pl">${Array.from({length:nd(p)},(_,i)=>`<button class="chk ${i<cnt(p)?'on':''}" data-act="w" data-id="${p.id}">${i<cnt(p)?'✓':''}</button>`).join('')}<div class="gr" data-act="pe" data-id="${p.id}"><b>${p.own?mav(p.own):''}${CAT[p.cat]} ${esc(p.name)}</b><small>${p.note?'🏷 '+esc(p.note)+' · ':''}${lt(p)}${wl(p)} · 每 ${iv(p)} 天${nd(p)>1?' · 每天 2 次':''}${p.rain?' · ☔':''}</small></div><button class="ib" data-act="sn" data-id="${p.id}">📸</button></div>`;
-return `<div class="hero"><div class="av">🧑‍🌾</div><div class="bub"><small>${fd(n)}（${wk(n)}）</small><b>${left?`還有 ${left} 位島民口渴囉～`:'大家都喝飽啦！今天辛苦了 ✨'}</b></div></div>
+return `<div class="hero"><div class="av" data-act="prof">${me()?avSvg(me().av):'🧑‍🌾'}</div><div class="bub"><small>${fd(n)}（${wk(n)}）</small><b>${left?`還有 ${left} 位島民口渴囉～`:'大家都喝飽啦！今天辛苦了 ✨'}</b></div></div>
 <div class="bar"><i style="width:${need?Math.round(done/need*100):100}%"></i></div><small>今天已澆 ${done} / ${need}</small>
 <div class="chips"><button class="chip" data-act="ss">${S.season==='w'?'❄️ 冬季模式':'☀️ 夏季模式'}</button><button class="chip ${rainOn()?'on':''}" data-act="rn">☔ ${rainOn()?'今天有下雨 ✓':'今天下雨'}</button></div>
 <div class="acts"><button class="btn alt" data-act="sn">📸 快照</button><button class="btn alt" data-act="fe">🧪 施肥</button></div>
@@ -270,7 +274,7 @@ sheet(`<h3>${id?'編輯物料':'🧺 新增物料'}</h3><label>名稱<input id="
 <button class="btn" style="width:100%" data-act="is" data-id="${id||''}">儲存</button>${id?`<div class="acts"><button class="btn red" data-act="di" data-id="${id}">刪除</button></div>`:''}`)}
 function setSheet(){sheet(`<h3>⚙️ 設定</h3><div class="acts"><button class="btn s alt" data-act="prof">${me()?mav(ME):'👤 '}我的頭貼</button><button class="btn s alt" data-act="th">🌙 夜間模式</button></div><small>🎨 色系（只改這支手機）</small><div class="chips">${THM.map(x=>`<button class="chip ${(lgS('isl-cs')||'sage')===x[0]?'on':''}" data-act="cs" data-k="${x[0]}">${x[1]}</button>`).join('')}</div>${OWN||!GU?`<small>👑 管理者專區${GU?' · ☁️ 已連線雲端':''}</small><div class="acts"><button class="btn s" data-act="gs">☁️ 雲端同步</button>${OWN?'<button class="btn s" data-act="bk">📤 匯出</button><button class="btn s" data-act="im">📥 匯入</button>':''}</div>`:''}`)}
 function profSheet(av,name){const m=me();AV={sk:0,hs:0,hc:0,ey:0,mo:0,ac:0,bg:0,...(m&&m.av),...av};
-sheet(`<h3>👤 我的島民卡</h3><div id="avp" style="width:120px;margin:4px auto 8px">${avSvg(AV)}</div><label>名字<input id="mn" maxlength="10" placeholder="例：政霖" value="${esc(name!=null?name:(m?m.name:''))}"></label>
+sheet(`<h3>👤 我的島民卡</h3><div id="avp" style="width:120px;margin:4px auto 8px">${avSvg(AV)}</div><label>名字<input id="mn" maxlength="10" placeholder="例：小島民" value="${esc(name!=null?name:(m?m.name:''))}"></label>
 ${Object.keys(APN).map(k=>`<small style="margin-top:8px">${APN[k]}</small><div class="chips" style="flex-wrap:wrap;padding:6px">${AP[k].map((v,i)=>v[0]==='#'?`<button class="chip ${AV[k]===i?'on':''}" style="background:${v};width:34px;height:34px;padding:0" data-act="avp" data-k="${k}" data-v="${i}"></button>`:`<button class="chip ${AV[k]===i?'on':''}" data-act="avp" data-k="${k}" data-v="${i}">${v}</button>`).join('')}</div>`).join('')}
 <div class="acts"><button class="btn alt" data-act="avr">🎲 隨機</button><button class="btn" data-act="avs">儲存</button></div>`)}
 function gsSheet(){const link=GU?location.href.split('#')[0]+'#join='+encodeURIComponent(GU):'';
@@ -285,7 +289,8 @@ if('bk im br dl pst gs gsv gdc'.split(' ').includes(a)&&!OWN&&!(!GU&&'gs gsv'.in
 switch(a){
 case'nv':tab=t.dataset.t;render();scrollTo(0,0);return;
 case'x':close();return;
-case'prof':profSheet();return;case'set':setSheet();return;
+case'prof':profSheet();return;case'rph':rphSheet(id);return;
+case'rps':{const l=S.logs.find(x=>x.id===id);if(!l)return;if(!pend)return toast('先選一張照片');t.textContent='⏳ 上傳中…';t.disabled=true;await putPh(l,pend.d);toast('照片補好了 📸');save();close();return}case'set':setSheet();return;
 case'avp':{AV[t.dataset.k]=+t.dataset.v;$('#avp').innerHTML=avSvg(AV);t.parentNode.querySelectorAll('.chip').forEach(c=>c.classList.toggle('on',c===t));return}
 case'avr':{const o={};for(const k in AP)o[k]=Math.floor(Math.random()*AP[k].length);profSheet(o,$('#mn').value);return}
 case'avs':{const n=$('#mn').value.trim();if(!n)return toast('取個名字吧');const m=me();if(m){m.name=n;m.av={...AV}}else S.members.push({id:ME,name:n,av:{...AV},ow:(NEWOW||!GU)?1:0});NEWOW=0;toast('島民卡已儲存 ✨');save();close();return}
