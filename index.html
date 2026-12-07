@@ -150,7 +150,7 @@ const lsave=()=>{try{localStorage.setItem(KEY,JSON.stringify(S));if(GU)localStor
 const gget=async()=>(await fetch(GU+'?a=all&_='+Date.now())).json();
 const gpost=async o=>FBM?fbPost(o):(await fetch(GU,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(o)})).json();
 const TB=['plants','inv','logs','members'];
-function gdiff(){const put={},del={},pj={};let n=0;TB.forEach(t=>{const cur={};(S[t]||[]).forEach(o=>{const j=JSON.stringify(o);cur[o.id]=1;if(syn[t+':'+o.id]!==j){(put[t]=put[t]||[]).push(JSON.parse(j));pj[t+':'+o.id]=j;n++}});Object.keys(syn).forEach(k=>{const i=k.indexOf(':');if(i>0&&k.slice(0,i)===t&&!cur[k.slice(i+1)]){(del[t]=del[t]||[]).push(k.slice(i+1));n++}})});const m=JSON.stringify({season:S.season}),mc=syn.meta!==m;return{put,del,pj,meta:mc?{season:S.season}:null,m,n:n+(mc?1:0)}}
+function gdiff(){const put={},del={},pj={};let n=0;TB.forEach(t=>{const cur={};(S[t]||[]).forEach(o=>{const j=JSON.stringify(o);cur[o.id]=1;if(syn[t+':'+o.id]!==j){(put[t]=put[t]||[]).push(JSON.parse(j));pj[t+':'+o.id]=j;n++}});Object.keys(syn).forEach(k=>{const i=k.indexOf(':');if(i>0&&k.slice(0,i)===t&&!cur[k.slice(i+1)]){(del[t]=del[t]||[]).push(k.slice(i+1));n++}})});const m=JSON.stringify({season:S.season}),mc=syn.meta!==m&&(FBM?ISO:OWN);return{put,del,pj,meta:mc?{season:S.season}:null,m,n:n+(mc?1:0)}}
 async function gflush(){lsave();if(busy){dirty=1;return}busy=1;try{const d=gdiff();if(d.n){const r=await gpost({a:'sync',put:d.put,del:d.del,meta:d.meta});if(!r||!r.ok)throw r;Object.assign(syn,d.pj);for(const t in d.del)d.del[t].forEach(id=>delete syn[t+':'+id]);syn.meta=d.m;lsave()}}catch(e){toast('雲端同步失敗，稍後會再試')}busy=0;if(dirty){dirty=0;return gflush()}}
 function applyServer(r){S.plants=r.plants||[];S.inv=r.inv||[];S.logs=r.logs||[];S.members=r.members||[];if(r.meta&&r.meta.season)S.season=r.meta.season;syn={};TB.forEach(t=>S[t].forEach(o=>syn[t+':'+o.id]=JSON.stringify(o)));syn.meta=JSON.stringify({season:S.season});migrate();lsave()}
 async function pull(){if(!GU||busy||pulling)return;pulling=1;try{await gflush();const r=await gget();if(r&&r.ok&&!busy&&!gdiff().n){applyServer(r);if($('#sh').hidden)render()}}catch{}pulling=0}
@@ -223,7 +223,7 @@ let f0=0;FUNS.push(F.onSnapshot(IR,s=>{fbIsl(s);if(!f0){f0=1;done()}},fbFail));
 TB.forEach(t=>{let f=0;FUNS.push(F.onSnapshot(F.query(F.collection(IR,t),F.where('u','>',since)),s=>{fbRecv(t,s);if(!f){f=1;done()}},fbFail))})}
 function fbReady(){FRDY=1;migrate();if(ISO&&me()&&!me().ow)me().ow=1;lsave();render();if(!me())profSheet();upPh();save()}
 function fbDirty(){clearTimeout(fbT);fbT=setTimeout(()=>{if(!FRDY)return;lsave();if($('#sh').hidden)render()},250)}
-function fbIsl(s){const v=s.data();if(!v)return;IV=v;ISO=v.owner===ME;const sm=JSON.stringify({season:v.season||'s'}),lm=JSON.stringify({season:S.season});if(syn.meta===undefined||syn.meta===lm){if(lm!==sm)S.season=v.season||'s';syn.meta=sm}fbDirty()}
+function fbIsl(s){const v=s.data();if(!v)return;IV=v;ISO=v.owner===ME;const sm=JSON.stringify({season:v.season||'s'}),lm=JSON.stringify({season:S.season});if(!ISO||syn.meta===undefined||syn.meta===lm){if(lm!==sm)S.season=v.season||'s';syn.meta=sm}fbDirty()}
 // 收到雲端變動：本機這筆沒有待上傳的修改才套用（有的話以本機為準，等一下會蓋回去）
 function fbRecv(t,snap){let ch=0;snap.docChanges().forEach(c=>{if(c.type==='removed')return;const d=c.doc,v=d.data(),k=t+':'+d.id;
 if(!d.metadata.hasPendingWrites&&v.u&&v.u.toMillis){const m=v.u.toMillis();if(m>LSY)LSY=m}
@@ -289,7 +289,7 @@ const ks=Object.keys(g).sort((a,b)=>gm==='freq'?a-b:Object.keys(CAT).indexOf(a)-
 const row=p=>`<div class="row pl">${Array.from({length:nd(p)},(_,i)=>`<button class="chk ${i<cnt(p)?'on':''}" data-act="w" data-id="${p.id}">${i<cnt(p)?'✓':''}</button>`).join('')}<div class="gr" data-act="pe" data-id="${p.id}"><b>${p.own?mav(p.own):''}${CAT[p.cat]} ${esc(p.name)}</b><small>${p.note?'🏷 '+esc(p.note)+' · ':''}${lt(p)}${wl(p)} · 每 ${iv(p)} 天${nd(p)>1?' · 每天 2 次':''}${p.rain?' · ☔':''}</small></div><button class="ib" data-act="sn" data-id="${p.id}">📸</button></div>`;
 return `<div class="hero"><div class="av" data-act="prof">${me()?avSvg(me().av):'🧑‍🌾'}</div><div class="bub"><small>${fd(n)}（${wk(n)}）</small><b>${left?`還有 ${left} 位島民口渴囉～`:'大家都喝飽啦！今天辛苦了 ✨'}</b></div></div>
 <div class="bar"><i style="width:${need?Math.round(done/need*100):100}%"></i></div><small>今天已澆 ${done} / ${need}</small>
-<div class="chips"><button class="chip" data-act="ss">${S.season==='w'?'❄️ 冬季模式':'☀️ 夏季模式'}</button><button class="chip ${rainOn()?'on':''}" data-act="rn">☔ ${rainOn()?'今天有下雨 ✓':'今天下雨'}</button></div>
+<div class="chips"><button class="chip" data-act="ss">${S.season==='w'?'❄️ 冬季模式':'☀️ 夏季模式'}${OWN?'':' 🔒'}</button><button class="chip ${rainOn()?'on':''}" data-act="rn">☔ ${rainOn()?'今天有下雨 ✓':'今天下雨'}</button></div>
 <div class="acts"><button class="btn alt" data-act="sn">📸 快照</button><button class="btn alt" data-act="fe">🧪 施肥</button></div>
 <div class="seg"><button class="${gm==='freq'?'on':''}" data-act="gm" data-k="freq">⏱ 依頻率</button><button class="${gm==='cat'?'on':''}" data-act="gm" data-k="cat">🌿 依種類</button></div>
 ${ks.map(k=>`<div class="gh"><span>${gm==='freq'?(k==1?'每天':'每 '+k+' 天'):CAT[k]+' '+k} · ${g[k].length}</span><button class="btn s" data-act="wg" data-ids="${g[k].map(p=>p.id).join(',')}">整組澆水</button></div>${g[k].map(row).join('')}`).join('')||'<div class="card">今天沒有要澆水的植物 🎉</div>'}
@@ -400,7 +400,7 @@ case'w':{const p=pl(id);if(cnt(p)>=nd(p)){const L=S.logs.filter(l=>l.y==='w'&&l.
 case'wg':t.dataset.ids.split(',').forEach(i=>{if(!wet(pl(i)))add('w',i)});break;
 case'lv':{const i=S.inv.find(x=>x.id===id);i.lv=(i.lv+1)%3;i.by=ME;i.bt=now;break}
 case'pe':id?pView(id):pSheet('');return;case'pm':pSheet(id);return;
-case'ss':S.season=S.season==='w'?'s':'w';toast(S.season==='w'?'已切換為冬季 ❄️':'已切換為夏季 ☀️');break;
+case'ss':if(!OWN)return toast('季節由管理者統一切換 👑');S.season=S.season==='w'?'s':'w';toast(S.season==='w'?'已切換為冬季 ❄️':'已切換為夏季 ☀️');break;
 case'rn':{const td=l=>day(l.t)===day(now);if(rainOn())S.logs=S.logs.filter(l=>!(td(l)&&(l.y==='r'||(l.y==='w'&&l.r))));else{add('r','');alive().filter(p=>p.rain).forEach(p=>{for(let k=cnt(p);k<nd(p);k++)add('w',p.id,{r:1})})}break}
 case'ai':{const n=$('#pn').value.trim();if(!n)return toast('先輸入植物名稱');const sm=await U('sample');if(!sm)return toast('這裡無法使用智能填寫');const b=t.textContent;t.textContent='⏳ 查詢中…';t.disabled=true;
 try{const r=await sm.json(`你是園藝顧問。請針對植物「${n}」（台灣陽台栽培，繁體中文）只回傳一個 JSON 物件，欄位：cat(僅限 仙人掌/多肉塊根/香草/觀葉/草花/木本/蕨類/待確認 其中之一)、fam(科名)、sun(僅限這四個符號之一：☀️ 全日照、☀️⛅ 半日照、⛅ 明亮散光、⛅☁️ 耐陰)、season(生長季，8字內短標籤，例：春秋型、夏型、冬型、全年)、water(需水，12字內短句，例：土乾透再澆、保持微濕)、ivS(夏季建議幾天澆一次，整數)、ivW(冬季建議幾天澆一次，整數)、tm(夏季每天澆水次數，1或2)、temp(適溫，只寫範圍，例：15–30°C)、soil(土壤酸鹼偏好，僅限 🔴酸性 🟠微酸 🟢中性 🔵微鹼 🟣鹼性 的符號之一)、fert(施肥重點，一句)、tip(一句小提醒)。不確定的欄位請保守估計。`);

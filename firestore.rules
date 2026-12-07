@@ -23,14 +23,11 @@ service cloud.firestore {
       allow create: if signedIn() && i == request.auth.uid
         && request.resource.data.owner == request.auth.uid
         && request.resource.data.members == [request.auth.uid];
-      // 管理者：可以改成員名單（不能換掉管理者、不能把自己移除）
-      // 一般島民：只能改季節
-      allow update: if signedIn() && (
-        (resource.data.owner == request.auth.uid
-          && request.resource.data.owner == resource.data.owner
-          && request.auth.uid in request.resource.data.members)
-        || (request.auth.uid in resource.data.members
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['season'])));
+      // 只有管理者能改：成員名單、季節（不能換掉管理者、不能把自己移除）
+      allow update: if signedIn()
+        && resource.data.owner == request.auth.uid
+        && request.resource.data.owner == resource.data.owner
+        && request.auth.uid in request.resource.data.members;
 
       match /{col}/{doc} {
         allow read, write: if signedIn()
