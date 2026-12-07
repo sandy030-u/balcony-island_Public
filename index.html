@@ -256,6 +256,15 @@ case'fmig':{if(!ISO)return;const g=$('#gu').value.trim();if(!/^https:\/\/script\
 const r=await (await fetch(g+'?a=all&_='+Date.now())).json();if(!r||!r.ok)throw{code:'讀不到試算表'};const d=sheetData(r),mm=S.members.filter(m=>m.id===ME);S=d;const om=oldMe();if(om&&om!==ME)remap(om,ME);else if(!me()&&mm.length)S.members.push(mm[0]);if(me())me().ow=1;migrate();lsS('isl-gu',g);save();toast('已搬過來：'+S.plants.filter(p=>!p.dead).length+' 株植物 ☁️');close();return}
 case'fout':{if(!conf('fout')){t.textContent='再按一次登出';return}const k=KEY;await gflush();fbStop();lsS(k,null);lsS(k+'-syn',null);lsS(k+'-t',null);lsS(k+'-i',null);S={plants:[],inv:[],logs:[],members:[]};syn={};$('#sh').hidden=true;await Au.signOut(FB.auth);return}
 }}catch(e){if(t)t.disabled=false;bm('⚠️ '+ferr(e))}}
+// ---- 存到手機：照片放大時先把檔案準備好（iPhone 的分享選單必須在按下的當下叫出來）
+let SVF=null;
+function prepSave(t){SVF=null;const i=$('#sc img[data-ph]');if(!i)return;const d=new Date(t),fn=`balcony-island-${d.getFullYear()}${pd(d.getMonth()+1)}${pd(d.getDate())}-${pd(d.getHours())}${pd(d.getMinutes())}.jpg`;
+const go=async()=>{const s=i.currentSrc||i.src;if(!s||s===MISS)return;try{const b=s.startsWith('data:')?d2b(s):await (await fetch(s)).blob();if(b.size)SVF=new File([b],fn,{type:b.type||'image/jpeg'})}catch{}};
+if(i.complete&&i.naturalWidth)go();else i.addEventListener('load',go)}
+async function savePh(){const f=SVF;
+if(f&&navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]})}catch(e){if(e&&e.name!=='AbortError')toast('請長按照片 →「加入照片」')}return}
+if(f){const a=document.createElement('a'),u=URL.createObjectURL(f);a.href=u;a.download=f.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000);toast('已下載 💾');return}
+toast('請長按照片 →「加入照片」存到手機')}
 async function boot(){try{if(localStorage.getItem('isl-th')==='d')document.documentElement.dataset.theme='dark'}catch{}
 applyCs();if(FB_CONFIG)return fbBoot();const jn=location.hash.match(/^#join=(.+)$/);if(jn){lsS('isl-gu',decodeURIComponent(jn[1]));lsS(KEY,null);lsS('isl-syn',null);history.replaceState(null,'',location.pathname+location.search)}
 GU=lgS('isl-gu');ME=lgS('isl-me');if(!ME){ME=uid();lsS('isl-me',ME)}
@@ -394,7 +403,8 @@ $('#bm').textContent='⏳ 連線中…';t.disabled=true;let r;try{r=await (await
 const fam=t.dataset.k==='fam';GU=u;lsS('isl-gu',u);NEWOW=fam?0:1;const empty=!(r.plants||[]).length;if(fam){applyServer(r);toast('已加入小陽台島 🏝️')}else if(empty){syn={};await gflush();toast('已上傳這支手機的資料 ☁️')}else{applyServer(r);toast('已載入雲端資料 ☁️')}if(!fam)upPh();close();if(!me())profSheet();else if(!fam){me().ow=1;save()}else render();return}
 case'gdc':if(!conf('gdc'))return;GU=null;lsS('isl-gu',null);lsS('isl-syn',null);syn={};OWN=true;close();toast('已中斷，資料留在這支手機');return;
 case'gm':gm=t.dataset.k;break;case'sa':showAll=!showAll;break;case'fc':fc=t.dataset.k;break;case'gf':gf=t.dataset.k;break;case'srt':srt=t.dataset.k;break;case'lf':lf=t.dataset.k;break;
-case'vp':{const l=S.logs.find(x=>x.id===id),p=l&&pl(l.p);if(!p)return;sheet(`<h3>📸 ${esc(nm(p))}</h3><div class="pol" style="max-width:300px;margin:12px auto 14px"><img data-ph="${l.id}"><b>${esc(nm(p))}</b><small>${ft(l.t)}${l.note?' · '+esc(l.note):''}</small>${l.by?`<small>📸 ${byl(l.by)}</small>`:''}</div><div class="acts"><button class="btn alt" data-act="pe" data-id="${p.id}">看這株的資料</button></div>`);hyd();return}
+case'vp':{const l=S.logs.find(x=>x.id===id),p=l&&pl(l.p);if(!p)return;sheet(`<h3>📸 ${esc(nm(p))}</h3><div class="pol" style="max-width:300px;margin:12px auto 14px"><img data-ph="${l.id}"><b>${esc(nm(p))}</b><small>${ft(l.t)}${l.note?' · '+esc(l.note):''}</small>${l.by?`<small>📸 ${byl(l.by)}</small>`:''}</div><div class="acts"><button class="btn alt" data-act="pe" data-id="${p.id}">看這株的資料</button><button class="btn" data-act="svp" data-id="${l.id}">💾 存到手機</button></div>`);hyd();prepSave(l.t);return}
+case'svp':return savePh();
 case'dl':try{await DL.save({filename:'balcony-island-backup.json',data:JSON.stringify(S)});$('#bm').textContent='✅ 已送出下載（照片存在雲端，不在檔案內）'}catch(e){$('#bm').textContent='⚠️ 下載失敗（'+(e.code||'')+'）'}return;
 case'w':{const p=pl(id);if(cnt(p)>=nd(p)){const L=S.logs.filter(l=>l.y==='w'&&l.p===id&&day(l.t)===day(now)),g=L[L.length-1];S.logs=S.logs.filter(l=>l!==g)}else add('w',id);break}
 case'wg':t.dataset.ids.split(',').forEach(i=>{if(!wet(pl(i)))add('w',i)});break;
