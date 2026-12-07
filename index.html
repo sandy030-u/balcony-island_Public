@@ -21,7 +21,6 @@
 這份檔案原本跑在 Claude Artifact 平台，下列地方依賴平台（window.claude）：
   claude.use('db')        雲端資料庫   → boot()、flush()、docs()、loadNames()
   claude.use('assets')    照片雲端儲存 → upPh()、case'sns'（AS.upload）、hyd()（/_blob/ 圖片網址）
-  claude.use('sample')    智能填寫     → case'ai'（sm.json）
   claude.use('user')      登入者與權限 → boot()（isOwner、id、profiles）
   claude.use('downloads') 下載備份檔   → case'dl'
 要換成自己的後端，主要改上面這幾個函式；畫面和功能邏輯不用動。
@@ -29,7 +28,7 @@
 
 單獨用瀏覽器開這個檔會怎樣？
   找不到 window.claude，會自動退回「本機模式」：資料存在這個瀏覽器的 localStorage，
-  照片存在 IndexedDB。上方會出現黃色提示。智能填寫、下載備份、家人共用不能用。
+  照片存在 IndexedDB。上方會出現黃色提示。下載備份、家人共用不能用。
   備份/還原可以用日記頁的文字框（複製/貼上）。
 家人共用（Google 試算表雲端）
   在「日記 → ⚙️ 設定 → ☁️ 雲端同步」貼上 Apps Script 網址（後端程式見 Code.gs）後，改用 Google 試算表存資料：
@@ -129,7 +128,7 @@ body.lo .nav{display:none}
 <script>
 // ★ 專屬帳號：貼上 Firebase 專案設定（Firebase 主控台 → 專案設定 → 你的應用程式 → SDK 設定），留 null = 不用帳號
 // ★ 版本號：每次改版都要改（格式 年.月.日，同一天第二版寫 2026.12.07-2）。手機會自動比對網站上的版本，提示更新
-const APP_VER='2026.12.07';
+const APP_VER='2026.12.07-2';
 const FB_CONFIG=null; // 例：{apiKey:'AIza…',authDomain:'xxx.firebaseapp.com',projectId:'xxx',appId:'1:…'}
 const $=s=>document.querySelector(s),D=864e5;let KEY='isl1',SYK='isl-syn';
 const CAT={仙人掌:'🌵',多肉塊根:'🪴',香草:'🌿',觀葉:'🍃',草花:'🌻',木本:'🌳',蕨類:'☘️',待確認:'❓'};
@@ -148,7 +147,7 @@ return{plants:pl,logs:[],inv:INV.split(',').map(s=>{const a=s.split('|');return{
 const SC={米邦塔仙人掌:'仙人掌',鸞鳳玉:'仙人掌',兜:'仙人掌',杜威丸:'仙人掌',肋骨牡丹:'仙人掌',藍寶貝尤加利:'木本',藍柏:'木本'},MI={土:'土壤',肥:'肥料',裝:'裝飾',基:'基底',工:'工具'};
 P.forEach(r=>SC[r[0]]=r[1]);
 function migrate(){S.plants.forEach(p=>{if(!CAT[p.cat])p.cat=SC[p.name]||'待確認';p.ivS=+p.ivS||+p.iv||3;p.ivW=+p.ivW||Math.round(p.ivS*1.6);p.tm=p.tm===2?2:1;p.rain=p.rain?1:0;delete p.iv;p.note=p.note||'';if(p.soil==='🟡')p.soil='🟠';if(p.soil==='⚪')p.soil=''});S.inv.forEach(i=>{if(!IC.includes(i.c))i.c=MI[(i.c||'')[0]]||'土壤';if(i.ph==='🟡')i.ph='🟠';if(i.ph==='⚪')i.ph=''});S.season=S.season||'s';S.members=S.members||[];S.plants.forEach(p=>{if(p.own&&!mem(p.own))p.own=''});const ow=S.members.find(m=>m.ow);if(ow)S.logs.forEach(l=>{if(l.ow&&!mem(l.by))l.by=ow.id})}
-let lf='全部',ME=null,US=null,NM={},OWN=false,aiOn=0,DB=null,AS=null,DL=null,syn={},busy=0,dirty=0,gf='全部',tm;
+let lf='全部',ME=null,US=null,NM={},OWN=false,DB=null,AS=null,DL=null,syn={},busy=0,dirty=0,gf='全部',tm;
 let GU=null,pulling=0,NEWOW=0,AV=null;
 const lgS=k=>{try{return localStorage.getItem(k)}catch{return null}},lsS=(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch{}};
 const lsave=()=>{try{localStorage.setItem(KEY,JSON.stringify(S));if(GU)localStorage.setItem(SYK,JSON.stringify(syn));if(FBM)localStorage.setItem(KEY+'-t',LSY)}catch{toast('手機儲存空間不足')}};
@@ -357,12 +356,12 @@ ${p.ai?'<small>✨ 部分資料為 AI 建議，請自行確認</small>':''}
 ${B('💧 澆水',`<div class="kv"><span class="${w?'':'on'}">☀️ 夏季</span>每 ${p.ivS} 天${p.tm===2?'，每天 2 次':''}</div><div class="kv"><span class="${w?'on':''}">❄️ 冬季</span>每 ${p.ivW} 天</div><small>${lt(p)}　${p.rain?'☔ 淋得到雨':'☂️ 不淋雨'}</small>${p.water?`<div>${esc(p.water)}</div>`:''}`)}
 ${B('🔆 日照',sn?`${p.sun} ${sn}`:'')}${B('🌡 適溫',esc(p.temp||''))}${B('🗓 生長季節',esc(p.season||''))}${B('🪴 土壤',p.soil?`${p.soil} ${PHN[p.soil]}`:'')}
 ${B('🧪 施肥',(p.fert?esc(p.fert):'')+(lf?`<small>最近：${fd(lf.t)}${lf.fert?'（'+esc(lf.fert)+'）':''}</small>`:''))}${B('💡 小提醒',esc(p.tip||''))}
-${p.season||p.water||p.temp||p.fert?'':'<div class="card"><small>還沒有養護資料。按「✏️ 編輯」→「✨ 智能填寫」可以自動補上。</small></div>'}
+${p.season||p.water||p.temp||p.fert?'':'<div class="card"><small>還沒有養護資料。按「✏️ 編輯」可以補上。</small></div>'}
 ${ph.length?`<b>近期照片</b><div class="strip">${ph.slice(0,8).map(l=>`<div data-act="vp" data-id="${l.id}"><img data-ph="${l.id}">${fd(l.t)}</div>`).join('')}</div>`:''}
 <div class="acts"><button class="btn" data-act="pm" data-id="${id}">✏️ 編輯</button>${p.dead?'':`<button class="btn alt" data-act="sn" data-id="${id}">📸 快照</button><button class="btn alt" data-act="fe" data-id="${id}">🧪 施肥</button>`}</div><div class="acts"><button class="btn alt" data-act="cp" data-id="${id}">🔁 再種一株</button></div>`);hyd()}
-function pSheet(id){const p=pl(id)||{name:'',cat:'香草',ivS:3,ivW:5,tm:1,rain:0,sun:'☀️',soil:'',fam:'',date:'',note:''};aiOn=!!p.ai;
+function pSheet(id){const p=pl(id)||{name:'',cat:'香草',ivS:3,ivW:5,tm:1,rain:0,sun:'☀️',soil:'',fam:'',date:'',note:''};
 const T=(i,l,v)=>`<label>${l}<input id="${i}" value="${esc(v||'')}"></label>`;
-sheet(`<h3>${id?'✏️ 編輯 '+esc(p.name):'🌱 新增植物'}</h3><label>名稱<input id="pn" value="${esc(p.name)}"></label><button class="btn alt" style="width:100%" data-act="ai">✨ 智能填寫</button><small>輸入名稱後按這裡，會補上分類、澆水間隔與養護資訊，請記得確認。</small>
+sheet(`<h3>${id?'✏️ 編輯 '+esc(p.name):'🌱 新增植物'}</h3><label>名稱<input id="pn" value="${esc(p.name)}"></label>
 ${T('pk','備註 / 第幾代（例：三世）',p.note)}
 <div class="two"><label>分類<select id="pc">${opt(Object.keys(CAT),p.cat)}</select></label><label>日照<select id="ps">${opt(SUN.map(s=>[s[0],s[0]+' '+s[1]]),p.sun)}</select></label></div>
 <div class="two"><label>夏季：幾天澆一次<input id="pi" type="number" min="1" max="90" value="${p.ivS}"></label><label>冬季：幾天澆一次<input id="pw" type="number" min="1" max="90" value="${p.ivW}"></label></div>
@@ -423,15 +422,12 @@ case'lv':{const i=S.inv.find(x=>x.id===id);i.lv=(i.lv+1)%3;i.by=ME;i.bt=now;brea
 case'pe':id?pView(id):pSheet('');return;case'pm':pSheet(id);return;
 case'ss':if(!OWN)return toast('季節由管理者統一切換 👑');S.season=S.season==='w'?'s':'w';toast(S.season==='w'?'已切換為冬季 ❄️':'已切換為夏季 ☀️');break;
 case'rn':{const td=l=>day(l.t)===day(now);if(rainOn())S.logs=S.logs.filter(l=>!(td(l)&&(l.y==='r'||(l.y==='w'&&l.r))));else{add('r','');alive().filter(p=>p.rain).forEach(p=>{for(let k=cnt(p);k<nd(p);k++)add('w',p.id,{r:1})})}break}
-case'ai':{const n=$('#pn').value.trim();if(!n)return toast('先輸入植物名稱');const sm=await U('sample');if(!sm)return toast('這裡無法使用智能填寫');const b=t.textContent;t.textContent='⏳ 查詢中…';t.disabled=true;
-try{const r=await sm.json(`你是園藝顧問。請針對植物「${n}」（台灣陽台栽培，繁體中文）只回傳一個 JSON 物件，欄位：cat(僅限 仙人掌/多肉塊根/香草/觀葉/草花/木本/蕨類/待確認 其中之一)、fam(科名)、sun(僅限這四個符號之一：☀️ 全日照、☀️⛅ 半日照、⛅ 明亮散光、⛅☁️ 耐陰)、season(生長季，8字內短標籤，例：春秋型、夏型、冬型、全年)、water(需水，12字內短句，例：土乾透再澆、保持微濕)、ivS(夏季建議幾天澆一次，整數)、ivW(冬季建議幾天澆一次，整數)、tm(夏季每天澆水次數，1或2)、temp(適溫，只寫範圍，例：15–30°C)、soil(土壤酸鹼偏好，僅限 🔴酸性 🟠微酸 🟢中性 🔵微鹼 🟣鹼性 的符號之一)、fert(施肥重點，一句)、tip(一句小提醒)。不確定的欄位請保守估計。`);
-if(!r||typeof r!=='object')throw 0;const set=(i,v)=>{if(v!=null&&v!=='')$('#'+i).value=v};if(CAT[r.cat])set('pc',r.cat);if(SUN.some(s=>s[0]===r.sun))set('ps',r.sun);set('pf',r.fam);set('pse',r.season);set('pwa',r.water);if(+r.ivS>0)set('pi',Math.min(90,Math.round(r.ivS)));if(+r.ivW>0)set('pw',Math.min(90,Math.round(r.ivW)));if(+r.tm===2)set('ptm','2');set('ptp',r.temp);if(PH.includes(r.soil))set('po',r.soil);set('pfe',r.fert);set('ptip',r.tip);aiOn=true;toast('已填入，請確認後儲存 ✨')}catch(e){toast('智能填寫失敗：'+(e&&(e.code||e.message)||'')) }
-t.textContent=b;t.disabled=false;return}case'ie':iSheet(id);return;case'sn':snapSheet(id);return;
+case'ie':iSheet(id);return;case'sn':snapSheet(id);return;
 case'fe':fertSheet(id?[id]:[]);return;
 case'tg':t.classList.toggle('on');return;
 case'sns':{const p=$('#sp').value,note=$('#sn').value.trim();if(!pend&&!note)return toast('拍張照或寫點備註吧');const l={id:uid(),t:pend?pend.t:now,y:'p',p,note,ph:!!pend,by:ME,ow:OWN?1:0};if(pend){let ok=0;t.textContent='⏳ 上傳中…';t.disabled=true;if(GU)try{const r=await gpost({a:'photo',data:pend.d.split(',')[1],name:l.id+'.jpg'});if(!r||!r.ok)throw r;l.ph=(r.pre||'g:')+r.id;ok=1}catch(e){toast('照片上傳失敗，先存在手機，之後會自動補傳')}else if(AS&&DB)try{l.ph=(await AS.upload(d2b(pend.d))).id;ok=1}catch(e){toast('雲端上傳失敗（'+(e.code||'')+'），改存在手機')}if(!ok)await pdb('put',l.id,pend.d)}S.logs.push(l);toast('快照已儲存 📸');save();close();return}
 case'fes':{const ids=[...document.querySelectorAll('#sc .chip.on')].map(c=>c.dataset.id);if(!ids.length)return toast('先選要施肥的植物');ids.forEach(i=>add('f',i,{fert:$('#ff').value,note:$('#fn').value.trim()}));toast('施肥已記錄 🧪');save();close();return}
-case'ps':{const g=x=>$('#'+x).value,o={name:g('pn').trim(),note:g('pk').trim(),cat:g('pc'),sun:g('ps'),ivS:Math.max(1,+g('pi')||1),ivW:Math.max(1,+g('pw')||1),tm:+g('ptm'),rain:+g('pr'),soil:g('po'),fam:g('pf').trim(),season:g('pse').trim(),temp:g('ptp').trim(),water:g('pwa').trim(),fert:g('pfe').trim(),tip:g('ptip').trim(),date:g('pt'),ai:aiOn};if($('#pow'))o.own=g('pow');if(!o.name)return toast('請輸入名稱');o.ub=ME;o.ut=now;let k=id;if(id)Object.assign(pl(id),o);else{k=uid();S.plants.push({id:k,cb:ME,ct:now,...o})}toast('已儲存 🌱');save();render();pView(k);return}
+case'ps':{const g=x=>$('#'+x).value,o={name:g('pn').trim(),note:g('pk').trim(),cat:g('pc'),sun:g('ps'),ivS:Math.max(1,+g('pi')||1),ivW:Math.max(1,+g('pw')||1),tm:+g('ptm'),rain:+g('pr'),soil:g('po'),fam:g('pf').trim(),season:g('pse').trim(),temp:g('ptp').trim(),water:g('pwa').trim(),fert:g('pfe').trim(),tip:g('ptip').trim(),date:g('pt')};if($('#pow'))o.own=g('pow');if(!o.name)return toast('請輸入名稱');o.ub=ME;o.ut=now;let k=id;if(id)Object.assign(pl(id),o);else{k=uid();S.plants.push({id:k,cb:ME,ct:now,...o})}toast('已儲存 🌱');save();render();pView(k);return}
 case'cp':{const p=pl(id),n=S.plants.filter(x=>x.name===p.name).length,N='一二三四五六七八九十';if(!p.note)p.note='一世';const q={...p,id:uid(),note:(N[n]||n+1)+'世',date:new Date().toISOString().slice(0,10),cb:ME,ct:now,ub:ME,ut:now};delete q.dead;S.plants.push(q);save();pSheet(q.id);toast('已新增 '+q.note);return}
 case'th':{const d=document.documentElement,on=d.dataset.theme==='dark';if(on)delete d.dataset.theme;else d.dataset.theme='dark';try{localStorage.setItem('isl-th',on?'l':'d')}catch{}applyCs();return}
 case'dd':add('d',id);pl(id).dead=1;save();close();return;
