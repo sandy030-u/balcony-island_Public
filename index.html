@@ -38,6 +38,9 @@
   plant.own = 主人的成員 id（空字串 = 大家的）。色系存在 localStorage 'isl-cs'。
 已知限制：同一株植物兩人同時編輯，後存的覆蓋先存的（澆水等紀錄是一筆一列，不會互蓋）。
 
+版本號 — <script> 最上面的 APP_VER（年.月.日）。每次改版一定要改，設定頁最下面會顯示。
+  手機打開或切回 App 時會抓網站上的 index.html 比對（chkVer），網站上的比較新，就在最上面出現「🆕 有新版本」，點了就重新載入。
+
 專屬帳號（Firebase）— 在 <script> 最上面的 FB_CONFIG 填入 Firebase 專案設定就會啟用（設定步驟見 FIREBASE設定.md）
   啟用後一律要用帳號密碼登入，資料全部存在 Firestore，換手機登入同一個帳號資料就回來。
   帳號沒有 @ 的話，會自動變成「帳號@balcony-island.local」當作 Firebase 的 Email（不會真的寄信）。
@@ -125,6 +128,8 @@ body.lo .nav{display:none}
 <div id="ts" hidden></div>
 <script>
 // ★ 專屬帳號：貼上 Firebase 專案設定（Firebase 主控台 → 專案設定 → 你的應用程式 → SDK 設定），留 null = 不用帳號
+// ★ 版本號：每次改版都要改（格式 年.月.日，同一天第二版寫 2026.12.07-2）。手機會自動比對網站上的版本，提示更新
+const APP_VER='2026.12.07';
 const FB_CONFIG=null; // 例：{apiKey:'AIza…',authDomain:'xxx.firebaseapp.com',projectId:'xxx',appId:'1:…'}
 const $=s=>document.querySelector(s),D=864e5;let KEY='isl1',SYK='isl-syn';
 const CAT={仙人掌:'🌵',多肉塊根:'🪴',香草:'🌿',觀葉:'🍃',草花:'🌻',木本:'🌳',蕨類:'☘️',待確認:'❓'};
@@ -199,7 +204,7 @@ FB.Au.onAuthStateChanged(FB.auth,u=>{if(u){if(!FU)fbStart(u)}else{fbStop();login
 function fbStop(){FUNS.forEach(f=>{try{f()}catch{}});FUNS=[];FU=null;FRDY=0;IV=null;ISO=false}
 function loginView(m){document.body.classList.add('lo');$('#sh').hidden=true;$('#sc').innerHTML='';
 $('#app').innerHTML=`<div class="card" style="margin-top:36px;text-align:center"><div style="font-size:56px">🏝️</div><h2>小陽台島</h2><small>用你的專屬帳號登入，資料都存在雲端，換手機也不會不見。</small></div>
-<div class="card"><label>帳號<input id="la" autocomplete="username" autocapitalize="off" spellcheck="false"></label><label>密碼<input id="lp" type="password" autocomplete="current-password"></label><button class="btn" style="width:100%;margin-top:6px" data-act="lin">登入</button><small id="lm" style="margin-top:8px">${esc(m||'')}</small><small>忘記密碼？請找島的管理者幫你重開帳號。</small></div>
+<div class="card"><label>帳號<input id="la" autocomplete="username" autocapitalize="off" spellcheck="false"></label><label>密碼<input id="lp" type="password" autocomplete="current-password"></label><button class="btn" style="width:100%;margin-top:6px" data-act="lin">登入</button><small id="lm" style="margin-top:8px">${esc(m||'')}</small><small>忘記密碼？請找島的管理者幫你重開帳號。</small><small style="text-align:center;margin-top:8px">版本 ${APP_VER}</small></div>
 <details class="card blk"><summary>🌱 第一次使用？建立新的島</summary><div><small>建立的人就是這座島的管理者，之後可以幫家人開帳號。這支手機（或原本 Google 試算表）的資料會一起搬上雲端。</small><label>帳號（英文、數字 3–20 字，或 Email）<input id="ra" autocomplete="username" autocapitalize="off" spellcheck="false"></label><label>密碼（至少 6 個字）<input id="rp" type="password" autocomplete="new-password"></label><label>再輸入一次密碼<input id="rp2" type="password" autocomplete="new-password"></label><button class="btn alt" style="width:100%;margin-top:6px" data-act="reg">建立新的島</button><small id="rm"></small></div></details>`}
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.target.id==='lp'||e.target.id==='la')){const b=document.querySelector('[data-act=lin]');if(b)b.click()}});
 function fbFail(e){if(!FU)return;if(e&&e.code==='permission-denied'){LMSG='這個帳號目前沒有島的權限（可能被管理者移除了）';const k=KEY;fbStop();lsS(k,null);lsS(k+'-syn',null);lsS(k+'-t',null);lsS(k+'-i',null);FB.Au.signOut(FB.auth)}else toast('雲端連線出問題：'+ferr(e))}
@@ -265,7 +270,12 @@ async function savePh(){const f=SVF;
 if(f&&navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]})}catch(e){if(e&&e.name!=='AbortError')toast('請長按照片 →「加入照片」')}return}
 if(f){const a=document.createElement('a'),u=URL.createObjectURL(f);a.href=u;a.download=f.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000);toast('已下載 💾');return}
 toast('請長按照片 →「加入照片」存到手機')}
-async function boot(){try{if(localStorage.getItem('isl-th')==='d')document.documentElement.dataset.theme='dark'}catch{}
+// ---- 檢查新版本：抓網站上最新的 index.html 比對 APP_VER（最多 10 分鐘一次）
+let NEWV='',vchk=0;
+async function chkVer(){if(!/^https?:$/.test(location.protocol)||Date.now()-vchk<6e5)return;vchk=Date.now();
+try{const t=await (await fetch(location.pathname+'?_='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);
+if(m&&m[1]>APP_VER&&m[1]!==NEWV){NEWV=m[1];if($('#sh').hidden&&!document.body.classList.contains('lo'))render()}}catch{}}
+async function boot(){setTimeout(chkVer,3000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')chkVer()});try{if(localStorage.getItem('isl-th')==='d')document.documentElement.dataset.theme='dark'}catch{}
 applyCs();if(FB_CONFIG)return fbBoot();const jn=location.hash.match(/^#join=(.+)$/);if(jn){lsS('isl-gu',decodeURIComponent(jn[1]));lsS(KEY,null);lsS('isl-syn',null);history.replaceState(null,'',location.pathname+location.search)}
 GU=lgS('isl-gu');ME=lgS('isl-me');if(!ME){ME=uid();lsS('isl-me',ME)}
 if(GU){S=lget()||{plants:[],inv:[],logs:[],members:[]};try{syn=JSON.parse(lgS('isl-syn'))||{}}catch{syn={}}migrate();render();if(!S.plants.length)$('#app').insertAdjacentHTML('afterbegin','<div class="card">☁️ 從雲端載入中…</div>');
@@ -330,7 +340,7 @@ function gallery(){const L=S.logs.filter(l=>l.y==='p'&&l.ph).sort((a,b)=>b.t-a.t
 return `<div class="top"><h2>🖼️ 植物相簿 <small style="display:inline">${L.length} 張</small></h2><button class="btn" data-act="sn">📷 上傳</button></div>
 <div class="chips"><button class="chip ${gf==='全部'?'on':''}" data-act="gf" data-k="全部">全部</button>${ids.map(i=>`<button class="chip ${gf===i?'on':''}" data-act="gf" data-k="${i}">${esc(nm(pl(i)))}</button>`).join('')}</div>
 <div class="gg">${V.map((l,i)=>`<div class="pol" style="--rot:${i%2?1.5:-1.5}deg" data-act="vp" data-id="${l.id}"><img data-ph="${l.id}"><b>${esc(nm(pl(l.p)))}</b><small>${fd(l.t)}${l.note?' · '+esc(l.note):''}</small>${l.by?`<small>${byl(l.by)}</small>`:''}</div>`).join('')||'<div class="card" style="grid-column:1/-1">還沒有照片，按「＋ 快照」拍第一張吧！</div>'}</div>`}
-function render(){if(FBM&&!FU)return;if(GU)OWN=FBM?ISO:!!(me()&&me().ow);$('#app').innerHTML=(GU||DB||tab!=='today'?'':'<div class="card" style="background:var(--y);color:#3a2c00" data-act="set">⚠️ 資料目前只存在這支手機。點這裡（或「📖 日記 → ⚙️ 設定」）設定雲端同步，家人就能一起用。</div>')+{today,plants,gallery,inv,logs}[tab]();document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===tab));hyd()}
+function render(){if(FBM&&!FU)return;if(GU)OWN=FBM?ISO:!!(me()&&me().ow);$('#app').innerHTML=(NEWV?`<div class="card" style="background:var(--y);color:#3a2c00;font-weight:900" data-act="upd">🆕 有新版本（${esc(NEWV)}），點這裡更新</div>`:'')+(GU||DB||tab!=='today'?'':'<div class="card" style="background:var(--y);color:#3a2c00" data-act="set">⚠️ 資料目前只存在這支手機。點這裡（或「📖 日記 → ⚙️ 設定」）設定雲端同步，家人就能一起用。</div>')+{today,plants,gallery,inv,logs}[tab]();document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===tab));hyd()}
 const sheet=h=>{$('#sc').innerHTML=h;$('#sh').hidden=false;$('.pn').scrollTop=0};
 const opt=(a,sel)=>a.map(x=>{const v=Array.isArray(x)?x[0]:x,l=Array.isArray(x)?x[1]:x;return `<option value="${esc(v)}" ${v===sel?'selected':''}>${esc(l)}</option>`}).join('');
 const alive=()=>S.plants.filter(p=>!p.dead);
@@ -366,7 +376,7 @@ ${id?`<div class="acts"><button class="btn red" data-act="${p.dead?'rv':'dd'}" d
 function iSheet(id){const i=S.inv.find(x=>x.id===id)||{c:'土壤',n:'',ph:'',lv:0};
 sheet(`<h3>${id?'編輯物料':'🧺 新增物料'}</h3><label>名稱<input id="in" value="${esc(i.n)}"></label><div class="two"><label>類別<select id="ic">${opt(IC,i.c)}</select></label><label>酸鹼色標<select id="ip">${PH.map(x=>`<option value="${x}" ${x===i.ph?'selected':''}>${x} ${PHN[x]||'未設定'}</option>`).join('')}</select></label></div><label>庫存<select id="il">${LV.map((l,k)=>`<option value="${k}" ${k===i.lv?'selected':''}>${l[1]} ${l[0]}</option>`).join('')}</select></label>
 <button class="btn" style="width:100%" data-act="is" data-id="${id||''}">儲存</button>${id&&OWN?`<div class="acts"><button class="btn red" data-act="di" data-id="${id}">刪除</button></div>`:''}`)}
-function setSheet(){sheet(`<h3>⚙️ 設定</h3><div class="acts">${FBM?'<button class="btn s alt" data-act="acct">🔑 帳號</button>':''}<button class="btn s alt" data-act="prof">${me()?mav(ME):'👤 '}我的頭貼</button><button class="btn s alt" data-act="th">🌙 夜間模式</button></div><small>🎨 色系（只改這支手機）</small><div class="chips">${THM.map(x=>`<button class="chip ${(lgS('isl-cs')||'sage')===x[0]?'on':''}" data-act="cs" data-k="${x[0]}">${x[1]}</button>`).join('')}</div>${OWN||!GU?`<small>👑 管理者專區${GU?' · ☁️ 已連線雲端':''}</small><div class="acts">${FBM?'':'<button class="btn s" data-act="gs">☁️ 雲端同步</button>'}${OWN?'<button class="btn s" data-act="bk">📤 匯出</button><button class="btn s" data-act="im">📥 匯入</button>':''}</div>`:''}`)}
+function setSheet(){sheet(`<h3>⚙️ 設定</h3><div class="acts">${FBM?'<button class="btn s alt" data-act="acct">🔑 帳號</button>':''}<button class="btn s alt" data-act="prof">${me()?mav(ME):'👤 '}我的頭貼</button><button class="btn s alt" data-act="th">🌙 夜間模式</button></div><small>🎨 色系（只改這支手機）</small><div class="chips">${THM.map(x=>`<button class="chip ${(lgS('isl-cs')||'sage')===x[0]?'on':''}" data-act="cs" data-k="${x[0]}">${x[1]}</button>`).join('')}</div>${OWN||!GU?`<small>👑 管理者專區${GU?' · ☁️ 已連線雲端':''}</small><div class="acts">${FBM?'':'<button class="btn s" data-act="gs">☁️ 雲端同步</button>'}${OWN?'<button class="btn s" data-act="bk">📤 匯出</button><button class="btn s" data-act="im">📥 匯入</button>':''}</div>`:''}<small style="text-align:center;margin-top:16px">🏝️ 小陽台島 · 版本 ${APP_VER}</small>`)}
 function profSheet(av,name){const m=me();AV={sk:0,hs:0,hc:0,ey:0,mo:0,ac:0,bg:0,...(m&&m.av),...av};
 sheet(`<h3>👤 我的島民卡</h3><div id="avp" style="width:120px;margin:4px auto 8px">${avSvg(AV)}</div><label>名字<input id="mn" maxlength="10" placeholder="例：小島民" value="${esc(name!=null?name:(m?m.name:''))}"></label>
 ${Object.keys(APN).map(k=>`<small style="margin-top:8px">${APN[k]}</small><div class="chips" style="flex-wrap:wrap;padding:6px">${AP[k].map((v,i)=>v[0]==='#'?`<button class="chip ${AV[k]===i?'on':''}" style="background:${v};width:34px;height:34px;padding:0" data-act="avp" data-k="${k}" data-v="${i}"></button>`:`<button class="chip ${AV[k]===i?'on':''}" data-act="avp" data-k="${k}" data-v="${i}">${v}</button>`).join('')}</div>`).join('')}
@@ -405,6 +415,7 @@ case'gdc':if(!conf('gdc'))return;GU=null;lsS('isl-gu',null);lsS('isl-syn',null);
 case'gm':gm=t.dataset.k;break;case'sa':showAll=!showAll;break;case'fc':fc=t.dataset.k;break;case'gf':gf=t.dataset.k;break;case'srt':srt=t.dataset.k;break;case'lf':lf=t.dataset.k;break;
 case'vp':{const l=S.logs.find(x=>x.id===id),p=l&&pl(l.p);if(!p)return;sheet(`<h3>📸 ${esc(nm(p))}</h3><div class="pol" style="max-width:300px;margin:12px auto 14px"><img data-ph="${l.id}"><b>${esc(nm(p))}</b><small>${ft(l.t)}${l.note?' · '+esc(l.note):''}</small>${l.by?`<small>📸 ${byl(l.by)}</small>`:''}</div><div class="acts"><button class="btn alt" data-act="pe" data-id="${p.id}">看這株的資料</button><button class="btn" data-act="svp" data-id="${l.id}">💾 存到手機</button></div>`);hyd();prepSave(l.t);return}
 case'svp':return savePh();
+case'upd':t.textContent='⏳ 更新中…';await Promise.race([flush(),new Promise(r=>setTimeout(r,2500))]);location.replace(location.pathname+'?v='+encodeURIComponent(NEWV));return;
 case'dl':try{await DL.save({filename:'balcony-island-backup.json',data:JSON.stringify(S)});$('#bm').textContent='✅ 已送出下載（照片存在雲端，不在檔案內）'}catch(e){$('#bm').textContent='⚠️ 下載失敗（'+(e.code||'')+'）'}return;
 case'w':{const p=pl(id);if(cnt(p)>=nd(p)){const L=S.logs.filter(l=>l.y==='w'&&l.p===id&&day(l.t)===day(now)),g=L[L.length-1];S.logs=S.logs.filter(l=>l!==g)}else add('w',id);break}
 case'wg':t.dataset.ids.split(',').forEach(i=>{if(!wet(pl(i)))add('w',i)});break;
